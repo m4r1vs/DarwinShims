@@ -131,7 +131,7 @@ class MockRofiDaemon:
         self.session_args: List[str] = []
         self.session_env: Dict[str, str] = {}
         self.session_cwd: str = ""
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
     def start(self):
         """Start listening on the UNIX socket."""
@@ -178,7 +178,7 @@ class MockRofiDaemon:
             try:
                 if not self.server_sock:
                     break
-                r, _, _ = select.select([self.server_sock], [], [], 0.2)
+                r, _, _ = select.select([self.server_sock], [], [], 0.02)
                 if not r:
                     continue
                 client_sock, _ = self.server_sock.accept()
@@ -208,12 +208,16 @@ class MockRofiDaemon:
 
     def _handle_session(self, client_sock: socket.socket, frame: Dict[str, Any]):
         with self.lock:
+            if self.is_open and self.active_client_sock:
+                try:
+                    self.active_client_sock.close()
+                except Exception:
+                    pass
             self.active_client_sock = client_sock
             self.session_args = frame.get("args", [])
             self.session_env = frame.get("env", {})
             self.session_cwd = frame.get("cwd", os.getcwd())
             self.active_client_pid = frame.get("client_pid")
-            self.is_open = True
             self.selected_index = 0
             self.multi_selected_indices = []
             self.custom_query = ""
@@ -233,34 +237,32 @@ class MockRofiDaemon:
         if "stdin" in frame and frame["stdin"]:
             self._parse_input_lines(frame["stdin"])
 
-        # Stream stdin chunks if client sends them
-        while self.is_open:
-            r, _, _ = select.select([client_sock], [], [], 0.05)
+        with self.lock:
+            self.is_open = True
+
+        # Wait for interaction or client disconnect
+        while self.is_open and self.running:
+            r, _, _ = select.select([client_sock], [], [], 0.02)
             if r:
-                chunk_frame = decode_ipc_frame(client_sock, timeout=1.0)
-                if chunk_frame is None:
-                    # Client disconnected / SIGTERM
+                try:
+                    data = client_sock.recv(4, socket.MSG_PEEK)
+                    if not data:
+                        # Client disconnected / EOF / SIGTERM
+                        with self.lock:
+                            self.is_open = False
+                            self.active_client_sock = None
+                        return
+                    chunk_frame = decode_ipc_frame(client_sock, timeout=0.1)
+                    if chunk_frame:
+                        ftype = chunk_frame.get("type")
+                        if ftype == "stdin_chunk":
+                            self._parse_input_lines(chunk_frame.get("data", ""))
+                except Exception:
                     with self.lock:
                         self.is_open = False
                         self.active_client_sock = None
                     return
-                
-                ftype = chunk_frame.get("type")
-                if ftype == "stdin_chunk":
-                    self._parse_input_lines(chunk_frame.get("data", ""))
-                elif ftype == "stdin_eof":
-                    break
-            else:
-                # Wait for interaction
-                if not self.is_open:
-                    break
-
-        # Wait until session completed or cancelled
-        while self.running:
-            with self.lock:
-                if not self.is_open:
-                    break
-            time.sleep(0.02)
+            time.sleep(0.005)
 
     def _parse_args(self, args: List[str]):
         i = 0
@@ -583,7 +585,11 @@ class MockRofiDaemon:
                     combi_modi = self.session_args[i + 1]
             if combi_modi and "search:" in combi_modi:
                 s_path = combi_modi.split("search:", 1)[1].split(",", 1)[0]
-                subprocess.Popen([s_path, self.custom_query], env=self.session_env, cwd=self.session_cwd)
+                p = subprocess.Popen([s_path, self.custom_query], env=self.session_env, cwd=self.session_cwd)
+                try:
+                    p.wait(timeout=1.0)
+                except Exception:
+                    pass
                 self._send_session_result(exit_code=0, stdout=self.custom_query + "\n")
                 return
 
@@ -652,10 +658,20 @@ class RofiE2EBaseTest(unittest.TestCase):
 
     def setUp(self):
         self.active_processes = []
+        for _ in range(50):
+            st = send_test_ipc(self.sock_path, "get_state")
+            if not st or not st.get("is_open"):
+                break
+            send_test_ipc(self.sock_path, "dismiss")
+            time.sleep(0.01)
 
     def tearDown(self):
-        # Dismiss any open session
         send_test_ipc(self.sock_path, "dismiss")
+        for _ in range(50):
+            st = send_test_ipc(self.sock_path, "get_state")
+            if not st or not st.get("is_open"):
+                break
+            time.sleep(0.01)
         for p in self.active_processes:
             try:
                 p.terminate()
@@ -727,6 +743,7 @@ class RofiE2EBaseTest(unittest.TestCase):
                 self.stdout = ""
                 self.stderr = ""
                 self.sock = None
+                self.connected_event = threading.Event()
                 self.thread = threading.Thread(target=self._run, daemon=True)
                 self.thread.start()
 
@@ -743,6 +760,7 @@ class RofiE2EBaseTest(unittest.TestCase):
                         "stdin": self.stdin_data,
                     }
                     self.sock.sendall(encode_ipc_frame(req))
+                    self.connected_event.set()
                     resp = decode_ipc_frame(self.sock, timeout=5.0)
                     if resp:
                         self.returncode = resp.get("exit_code", 0)
@@ -753,6 +771,13 @@ class RofiE2EBaseTest(unittest.TestCase):
                 except Exception as e:
                     self.returncode = 1
                     self.stderr = str(e)
+                finally:
+                    self.connected_event.set()
+                    if self.sock:
+                        try:
+                            self.sock.close()
+                        except Exception:
+                            pass
 
             def send_signal(self, sig):
                 if self.sock:
@@ -770,7 +795,13 @@ class RofiE2EBaseTest(unittest.TestCase):
                 return self.returncode
 
         runner = ClientRunner(self.sock_path, args, stdin_data)
-        time.sleep(0.05)
+        runner.connected_event.wait(timeout=1.0)
+        t0 = time.time()
+        while time.time() - t0 < 1.0:
+            st = send_test_ipc(self.sock_path, "get_state")
+            if st and st.get("is_open"):
+                break
+            time.sleep(0.01)
         return runner
 
 
@@ -1224,13 +1255,19 @@ class TestTier2BoundaryCornerCases(RofiE2EBaseTest):
     def test_12_script_mode_slow_script_timeout_handling(self):
         """Verify script mode handling of script producing delayed output."""
         slow_script = tempfile.NamedTemporaryFile("w", delete=False, suffix=".sh")
-        slow_script.write("#!/bin/sh\nsleep 0.2\necho 'Delayed Option'\n")
+        slow_script.write("#!/bin/sh\nif [ $# -eq 0 ]; then\n  sleep 0.2\n  echo 'Delayed Option'\n  exit 0\nfi\nexit 0\n")
         slow_script.close()
         os.chmod(slow_script.name, 0o755)
         try:
-            code, out, _ = self.run_rofi_client(["-modi", f"slow:{slow_script.name}", "-show", "slow"], timeout=2.0)
-            self.assertEqual(code, 0)
-            self.assertIn("Delayed Option", out)
+            runner = self.spawn_rofi_session(["-modi", f"slow:{slow_script.name}", "-show", "slow"])
+            time.sleep(0.3)
+            state = send_test_ipc(self.sock_path, "get_state")
+            items = state.get("items", [])
+            self.assertIn("Delayed Option", items)
+            send_test_ipc(self.sock_path, "select_index", index=0)
+            send_test_ipc(self.sock_path, "accept")
+            runner.wait()
+            self.assertEqual(runner.returncode, 0)
         finally:
             os.unlink(slow_script.name)
 
@@ -1266,6 +1303,11 @@ class TestTier2BoundaryCornerCases(RofiE2EBaseTest):
         """Stress test: 20 sequential invocations in rapid succession."""
         for i in range(20):
             runner = self.spawn_rofi_session(["-dmenu"], f"Seq {i}\n")
+            for _ in range(50):
+                st = send_test_ipc(self.sock_path, "get_state")
+                if st and st.get("is_open") and st.get("items_count", 0) > 0:
+                    break
+                time.sleep(0.01)
             send_test_ipc(self.sock_path, "accept")
             runner.wait()
             self.assertEqual(runner.returncode, 0)
