@@ -11,6 +11,10 @@ public final class SessionManager {
     public var sendResponseCallback: ((Int32, [String: Any]) -> Void)?
     private var keyEventMonitor: Any?
 
+    public private(set) var sessionArgs: [String] = []
+    public private(set) var sessionEnv: [String: String] = [:]
+    public private(set) var sessionCwd: String = ""
+
     private init() {
         setupPanel()
         setupKeyMonitor()
@@ -46,7 +50,6 @@ public final class SessionManager {
             }
         }
 
-        // Pre-warm the panel in memory
         panel.layoutIfNeeded()
         panel.orderOut(nil)
     }
@@ -58,7 +61,6 @@ public final class SessionManager {
         cwd: String,
         stdinText: String
     ) {
-        // If a previous session is still active on another client, cancel it
         if let prevFd = activeClientFd, prevFd != clientFd {
             sendResponse([
                 "type": "session_result",
@@ -70,8 +72,10 @@ public final class SessionManager {
         }
 
         self.activeClientFd = clientFd
+        self.sessionArgs = args
+        self.sessionEnv = env
+        self.sessionCwd = cwd
 
-        // Split stdin into raw lines
         let rawLines: [String]
         if !stdinText.isEmpty {
             rawLines = stdinText.components(separatedBy: "\n")
@@ -81,19 +85,34 @@ public final class SessionManager {
 
         viewModel.configure(prompt: "rofi", args: args, rawLines: rawLines)
 
-        // Center on active screen
-        let mouseLoc = NSEvent.mouseLocation
-        let targetScreen = NSScreen.screens.first { NSMouseInRect(mouseLoc, $0.frame, false) }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-
-        if let screen = targetScreen {
-            let screenRect = screen.visibleFrame
-            let panelSize = panel.frame.size
-            let x = screenRect.origin.x + (screenRect.width - panelSize.width) / 2.0
-            let y = screenRect.origin.y + (screenRect.height - panelSize.height) * 0.65
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        // Mode dispatching
+        if viewModel.isSSHMode {
+            let hosts = SSHManager.shared.loadHosts()
+            viewModel.setItems(hosts)
+        } else if viewModel.isCombiMode && viewModel.activeScriptPath == nil {
+            let apps = AppDiscovery.shared.discoverApplications()
+            viewModel.setItems(apps)
+        } else if let script = viewModel.activeScriptPath {
+            let initial = ScriptRunner.run(
+                scriptPath: script,
+                argument: nil,
+                rofiInfo: nil,
+                clientEnv: env,
+                cwd: cwd
+            )
+            if let pd = initial.promptDirective {
+                viewModel.prompt = pd
+            }
+            if let ncd = initial.noCustomDirective {
+                viewModel.noCustom = ncd
+            }
+            if let mrd = initial.markupRowsDirective {
+                viewModel.markupRows = mrd
+            }
+            viewModel.setItems(initial.items)
         }
+
+        updatePanelGeometry()
 
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -109,11 +128,79 @@ public final class SessionManager {
         for (i, line) in newLines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .newlines)
             if !trimmed.isEmpty || !line.isEmpty {
-                currentItems.append(RofiItem(id: startIdx + i, originalIndex: startIdx + i, rawLine: line, displayColumns: viewModel.displayColumns))
+                if line.hasPrefix("\0prompt\u{1F}") {
+                    let parts = line.components(separatedBy: "\u{1F}")
+                    if parts.count >= 2 {
+                        viewModel.prompt = parts[1]
+                    }
+                    continue
+                }
+                if line.hasPrefix("\0no-custom\u{1F}") {
+                    let parts = line.components(separatedBy: "\u{1F}")
+                    if parts.count >= 2 {
+                        viewModel.noCustom = (parts[1].lowercased() == "true")
+                    }
+                    continue
+                }
+                if line.hasPrefix("\0markup-rows\u{1F}") {
+                    let parts = line.components(separatedBy: "\u{1F}")
+                    if parts.count >= 2 {
+                        viewModel.markupRows = (parts[1].lowercased() == "true")
+                    }
+                    continue
+                }
+                currentItems.append(RofiItem(
+                    id: startIdx + i,
+                    originalIndex: startIdx + i,
+                    rawLine: line,
+                    displayColumns: viewModel.displayColumns
+                ))
             }
         }
         viewModel.allItems = currentItems
         viewModel.filterItems()
+    }
+
+    private func updatePanelGeometry() {
+        let width: CGFloat
+        let height: CGFloat
+
+        if !viewModel.themeConfig.listviewEnabled {
+            // Compact input bar mode
+            width = 600
+            height = 56
+        } else if viewModel.columns > 1 {
+            if viewModel.themeConfig.iconSize >= 100 {
+                // 3x4 Wallpaper Grid
+                width = 840
+                height = 580
+            } else if viewModel.columns >= 10 {
+                // 12x8 Emoji Grid
+                width = 740
+                height = 500
+            } else {
+                width = 720
+                height = 460
+            }
+        } else {
+            // Standard 1-column list
+            width = 640
+            height = 420
+        }
+
+        panel.setContentSize(NSSize(width: width, height: height))
+
+        let mouseLoc = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first { NSMouseInRect(mouseLoc, $0.frame, false) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+
+        if let screen = targetScreen {
+            let screenRect = screen.visibleFrame
+            let x = screenRect.origin.x + (screenRect.width - width) / 2.0
+            let y = screenRect.origin.y + (screenRect.height - height) * 0.65
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
     }
 
     public func acceptCurrentSession() {
@@ -123,18 +210,197 @@ public final class SessionManager {
             return
         }
 
-        let output = viewModel.selectedOutput()
+        // 1. Multi-Select output
+        if viewModel.multiSelect && !viewModel.multiSelectedIndices.isEmpty {
+            let output = viewModel.selectedOutput()
+            sendResponse([
+                "type": "session_result",
+                "status": "completed",
+                "exit_code": 0,
+                "stdout": output,
+                "stderr": ""
+            ], to: clientFd)
+            dismissPanel()
+            return
+        }
+
+        let hasSelected = (viewModel.selectedIndex >= 0 && viewModel.selectedIndex < viewModel.filteredItems.count)
+
+        // 2. Script Mode Execution Loop
+        if let script = viewModel.activeScriptPath {
+            let rawTarget: String
+            let info: String?
+            if hasSelected {
+                let item = viewModel.filteredItems[viewModel.selectedIndex]
+                rawTarget = item.rawText
+                info = item.info
+            } else if !viewModel.searchText.isEmpty {
+                rawTarget = viewModel.searchText
+                info = nil
+            } else {
+                rawTarget = ""
+                info = nil
+            }
+
+            if !rawTarget.isEmpty {
+                let result = ScriptRunner.run(
+                    scriptPath: script,
+                    argument: rawTarget,
+                    rofiInfo: info,
+                    clientEnv: sessionEnv,
+                    cwd: sessionCwd
+                )
+                if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // In-place row update!
+                    if let pd = result.promptDirective {
+                        viewModel.prompt = pd
+                    }
+                    if let ncd = result.noCustomDirective {
+                        viewModel.noCustom = ncd
+                    }
+                    if let mrd = result.markupRowsDirective {
+                        viewModel.markupRows = mrd
+                    }
+                    viewModel.setItems(result.items)
+                    viewModel.searchText = ""
+                    return
+                } else {
+                    // Script completed action (empty stdout)
+                    sendResponse([
+                        "type": "session_result",
+                        "status": result.exitCode == 0 ? "completed" : "cancelled",
+                        "exit_code": result.exitCode,
+                        "stdout": "",
+                        "stderr": result.stderr
+                    ], to: clientFd)
+                    dismissPanel()
+                    return
+                }
+            } else {
+                sendResponse([
+                    "type": "session_result",
+                    "status": "cancelled",
+                    "exit_code": 1,
+                    "stdout": "",
+                    "stderr": ""
+                ], to: clientFd)
+                dismissPanel()
+                return
+            }
+        }
+
+        // 3. Combi Mode with Application Launch or Search Script Fallback
+        if viewModel.isCombiMode {
+            if hasSelected {
+                let item = viewModel.filteredItems[viewModel.selectedIndex]
+                if item.isApplication, let appPath = item.appBundlePath {
+                    AppDiscovery.shared.launchApplication(bundlePath: appPath)
+                    sendResponse([
+                        "type": "session_result",
+                        "status": "completed",
+                        "exit_code": 0,
+                        "stdout": "\(item.displayText)\n",
+                        "stderr": ""
+                    ], to: clientFd)
+                    dismissPanel()
+                    return
+                }
+            }
+            if !viewModel.searchText.isEmpty {
+                if let searchScript = viewModel.combiSearchScript {
+                    _ = ScriptRunner.run(
+                        scriptPath: searchScript,
+                        argument: viewModel.searchText,
+                        rofiInfo: nil,
+                        clientEnv: sessionEnv,
+                        cwd: sessionCwd
+                    )
+                    sendResponse([
+                        "type": "session_result",
+                        "status": "completed",
+                        "exit_code": 0,
+                        "stdout": "\(viewModel.searchText)\n",
+                        "stderr": ""
+                    ], to: clientFd)
+                    dismissPanel()
+                    return
+                }
+                if !viewModel.noCustom {
+                    sendResponse([
+                        "type": "session_result",
+                        "status": "completed",
+                        "exit_code": 0,
+                        "stdout": "\(viewModel.searchText)\n",
+                        "stderr": ""
+                    ], to: clientFd)
+                    dismissPanel()
+                    return
+                }
+            }
+        }
+
+        // 4. SSH Mode
+        if viewModel.isSSHMode && hasSelected {
+            let item = viewModel.filteredItems[viewModel.selectedIndex]
+            SSHManager.shared.launchSSH(host: item.displayText, env: sessionEnv)
+            sendResponse([
+                "type": "session_result",
+                "status": "completed",
+                "exit_code": 0,
+                "stdout": "\(item.displayText)\n",
+                "stderr": ""
+            ], to: clientFd)
+            dismissPanel()
+            return
+        }
+
+        // 5. Standard Item Selection
+        if hasSelected {
+            let item = viewModel.filteredItems[viewModel.selectedIndex]
+            let output: String
+            if viewModel.formatIndex {
+                output = "\(item.originalIndex)\n"
+            } else if viewModel.displayColumns != nil {
+                let full = item.rawLine.components(separatedBy: "\0").first ?? item.rawLine
+                output = full.trimmingCharacters(in: .newlines) + "\n"
+            } else {
+                output = item.rawText + "\n"
+            }
+            sendResponse([
+                "type": "session_result",
+                "status": "completed",
+                "exit_code": 0,
+                "stdout": output,
+                "stderr": ""
+            ], to: clientFd)
+            dismissPanel()
+            return
+        }
+
+        // 6. Custom Text Query Submission Fallback
+        if !viewModel.searchText.isEmpty {
+            if !viewModel.noCustom {
+                sendResponse([
+                    "type": "session_result",
+                    "status": "completed",
+                    "exit_code": 0,
+                    "stdout": "\(viewModel.searchText)\n",
+                    "stderr": ""
+                ], to: clientFd)
+                dismissPanel()
+                return
+            }
+        }
+
+        // 7. Nothing selected and custom submission disallowed
         sendResponse([
             "type": "session_result",
-            "status": "completed",
-            "exit_code": 0,
-            "stdout": output,
+            "status": "cancelled",
+            "exit_code": 1,
+            "stdout": "",
             "stderr": ""
         ], to: clientFd)
-
-        panel.orderOut(nil)
-        viewModel.isVisible = false
-        activeClientFd = nil
+        dismissPanel()
     }
 
     public func cancelCurrentSession() {
@@ -147,7 +413,10 @@ public final class SessionManager {
                 "stderr": ""
             ], to: clientFd)
         }
+        dismissPanel()
+    }
 
+    private func dismissPanel() {
         panel.orderOut(nil)
         viewModel.isVisible = false
         activeClientFd = nil
@@ -155,9 +424,7 @@ public final class SessionManager {
 
     public func handleClientDisconnect(clientFd: Int32) {
         if activeClientFd == clientFd {
-            panel.orderOut(nil)
-            viewModel.isVisible = false
-            activeClientFd = nil
+            dismissPanel()
         }
     }
 
@@ -194,6 +461,15 @@ public final class SessionManager {
         // Accept Entry: Return (36), KP_Enter (76)
         if (noModifiers || isShift) && (keyCode == 36 || keyCode == 76) {
             acceptCurrentSession()
+            return nil
+        }
+
+        // Multi-select toggle: Tab (48)
+        if keyCode == 48 && viewModel.multiSelect {
+            let targetIdx = (viewModel.selectedIndex >= 0 && viewModel.selectedIndex < viewModel.filteredItems.count)
+                ? viewModel.filteredItems[viewModel.selectedIndex].originalIndex
+                : viewModel.selectedIndex
+            viewModel.toggleMultiSelect(index: targetIdx)
             return nil
         }
 
@@ -243,13 +519,11 @@ public final class SessionManager {
             return nil
         }
 
-        // kb-remove-char-back: BackSpace (51) with or without Shift
+        // kb-remove-char-back: BackSpace (51)
         if keyCode == 51 {
-            // Forward event to search field
             return event
         }
 
-        // Forward normal text input to search field
         return event
     }
 
@@ -257,27 +531,101 @@ public final class SessionManager {
 
     public func getState() -> [String: Any] {
         let open = viewModel.isVisible
+        var cleanItems: [String] = []
+        var rawItems: [String] = []
+        for it in viewModel.allItems {
+            cleanItems.append(it.displayText)
+            rawItems.append(it.rawText)
+        }
+
+        var layoutConfig: [String: Any] = [:]
+        layoutConfig["columns"] = viewModel.themeConfig.columns
+        if let lines = viewModel.themeConfig.lines {
+            layoutConfig["lines"] = lines
+        }
+        if !viewModel.themeConfig.listviewEnabled {
+            layoutConfig["listview_enabled"] = false
+        }
+        if viewModel.themeConfig.orientation != "horizontal" {
+            layoutConfig["orientation"] = viewModel.themeConfig.orientation
+        }
+        if viewModel.themeConfig.iconSize != 24 {
+            layoutConfig["icon_size"] = viewModel.themeConfig.iconSize
+        }
+        if !viewModel.themeConfig.elementTextEnabled {
+            layoutConfig["element_text_enabled"] = false
+        }
+        if let ph = viewModel.themeConfig.placeholder {
+            layoutConfig["placeholder"] = ph
+        }
+        if viewModel.isPassword {
+            layoutConfig["password"] = true
+        }
+        if viewModel.formatIndex {
+            layoutConfig["format"] = "i"
+        }
+        if let dc = viewModel.displayColumns {
+            layoutConfig["display_columns"] = dc
+        }
+        if let bs = viewModel.ballotSelected {
+            layoutConfig["ballot_selected"] = bs
+        }
+        if let bu = viewModel.ballotUnselected {
+            layoutConfig["ballot_unselected"] = bu
+        }
+        if viewModel.multiSelect {
+            layoutConfig["multi_select"] = true
+        }
+        if viewModel.noCustom {
+            layoutConfig["no_custom"] = true
+        }
+        if viewModel.markupRows {
+            layoutConfig["markup_rows"] = true
+        }
+
+        let layoutStr: String
+        if !viewModel.themeConfig.listviewEnabled {
+            layoutStr = "compact"
+        } else if viewModel.themeConfig.columns > 1 {
+            layoutStr = "grid"
+        } else {
+            layoutStr = "list"
+        }
+
+        let selIdx = viewModel.selectedIndex
+        let selText: String
+        if selIdx >= 0 && selIdx < viewModel.allItems.count {
+            selText = viewModel.allItems[selIdx].displayText
+        } else {
+            selText = viewModel.searchText
+        }
+
         return [
             "status": "ok",
             "visible": open,
             "is_open": open,
-            "selected_index": open ? viewModel.selectedIndex : -1,
-            "row_count": open ? viewModel.filteredItems.count : 0,
             "prompt": viewModel.prompt,
-            "layout": viewModel.columns > 1 ? "grid" : "list",
-            "layout_config": [
-                "columns": viewModel.columns
-            ],
-            "selected_text": open ? viewModel.getSelectedText() : "",
+            "row_count": viewModel.allItems.count,
+            "items_count": viewModel.allItems.count,
+            "items": cleanItems,
+            "raw_items": rawItems,
+            "selected_index": open ? viewModel.selectedIndex : -1,
+            "selected_text": open ? selText : "",
+            "custom_query": viewModel.searchText,
             "input_text": viewModel.searchText,
-            "custom_query": viewModel.searchText
+            "layout": layoutStr,
+            "layout_config": layoutConfig
         ]
     }
 
     public func typeText(_ text: String) -> [String: Any] {
         viewModel.searchText = text
         viewModel.filterItems()
-        return getState()
+        return [
+            "status": "ok",
+            "custom_query": text,
+            "selected_index": viewModel.selectedIndex
+        ]
     }
 
     public func sendKey(key: String, modifiers: [String] = []) -> [String: Any] {
@@ -291,7 +639,6 @@ public final class SessionManager {
             return getState()
         }
 
-        // Support composite key strings like "Control+j" or "ctrl+j"
         var actualKey = key
         var actualModifiers = modifiers
         if key.contains("+") {
@@ -303,15 +650,20 @@ public final class SessionManager {
         }
 
         viewModel.handleKey(key: actualKey, modifiers: actualModifiers)
-        return getState()
+        return [
+            "status": "ok",
+            "selected_index": viewModel.selectedIndex
+        ]
     }
 
     public func selectIndex(_ index: Int) -> [String: Any] {
-        if viewModel.filteredItems.indices.contains(index) {
+        if index >= 0 && index < viewModel.allItems.count {
             viewModel.selectedIndex = index
-            acceptCurrentSession()
         }
-        return getState()
+        return [
+            "status": "ok",
+            "selected_index": viewModel.selectedIndex
+        ]
     }
 
     public func testAccept() -> [String: Any] {
