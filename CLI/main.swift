@@ -32,6 +32,9 @@ func connectToSocket(path: String) -> Int32? {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return nil }
 
+    var nosigpipe: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
+
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
 
@@ -76,7 +79,6 @@ func autoSpawnDaemon() {
     candidatePaths.append(dir.deletingLastPathComponent().appendingPathComponent("Applications/RofiDarwin.app").path)
     candidatePaths.append(dir.deletingLastPathComponent().appendingPathComponent("build/RofiDarwin.app").path)
     candidatePaths.append("/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app")
-    candidatePaths.append("/Users/mn/Library/Developer/Xcode/DerivedData/RofiDarwin-hbzwathhtxvdqufsabdocwlfawgu/Build/Products/Release/RofiDarwin.app")
     candidatePaths.append("/Applications/RofiDarwin.app")
     candidatePaths.append(NSHomeDirectory() + "/Applications/RofiDarwin.app")
 
@@ -146,10 +148,21 @@ func main() {
 
     var clientFd = connectToSocket(path: socketPath)
     if clientFd == nil {
+        // Fast micro-retries before assuming daemon is dead (avoids false cold-starts during momentary socket backlog)
+        for _ in 0..<3 {
+            usleep(3_000) // 3ms pause
+            if let fd = connectToSocket(path: socketPath) {
+                clientFd = fd
+                break
+            }
+        }
+    }
+
+    if clientFd == nil {
         autoSpawnDaemon()
         let startTime = Date()
         while Date().timeIntervalSince(startTime) < 3.0 {
-            usleep(15_000) // 15ms
+            usleep(5_000) // 5ms polling interval
             if let fd = connectToSocket(path: socketPath) {
                 clientFd = fd
                 break

@@ -26,6 +26,8 @@ public final class DaemonServer {
     }
 
     public func start() {
+        signal(SIGPIPE, SIG_IGN)
+
         Task { @MainActor in
             SessionManager.shared.sendResponseCallback = { [weak self] clientFd, response in
                 self?.sendResponse(response, to: clientFd)
@@ -98,7 +100,7 @@ public final class DaemonServer {
 
         chmod(socketPath, 0o600)
 
-        guard listen(fd, 32) == 0 else {
+        guard listen(fd, SOMAXCONN) == 0 else {
             print("DaemonServer: Failed to listen on socket")
             close(fd)
             return
@@ -123,6 +125,10 @@ public final class DaemonServer {
             if clientFd < 0 {
                 break
             }
+
+            // Suppress SIGPIPE at socket descriptor level on macOS
+            var nosigpipe: Int32 = 1
+            setsockopt(clientFd, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
 
             var flags = fcntl(clientFd, F_GETFL, 0)
             _ = fcntl(clientFd, F_SETFL, flags | O_NONBLOCK)
@@ -169,6 +175,11 @@ public final class DaemonServer {
     private func processClientBuffer(_ client: ClientConnection) {
         while client.buffer.count >= 4 {
             let length = UInt32(bigEndian: client.buffer.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) })
+            // Guard against unbounded frame allocations
+            if length > 32 * 1024 * 1024 {
+                disconnectClient(client.fd)
+                return
+            }
             let totalNeeded = 4 + Int(length)
             if client.buffer.count >= totalNeeded {
                 let payloadData = client.buffer.subdata(in: 4 ..< totalNeeded)
@@ -262,9 +273,13 @@ public final class DaemonServer {
                             usleep(1000)
                             continue
                         }
+                        // Broken pipe or socket error: exit loop cleanly
                         break
                     }
                     sent += n
+                }
+                if sent < total {
+                    self.disconnectClient(clientFd)
                 }
             }
         }

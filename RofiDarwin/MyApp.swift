@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Darwin
 
 @main
 struct MyApp: App {
@@ -14,6 +15,9 @@ struct MyApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Ignore SIGPIPE globally so writes to broken sockets return EPIPE rather than killing daemon
+        signal(SIGPIPE, SIG_IGN)
+
         // App runs as accessory - completely hidden from Dock and Cmd+Tab switcher
         NSApp.setActivationPolicy(.accessory)
 
