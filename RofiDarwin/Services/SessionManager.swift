@@ -100,6 +100,17 @@ public final class SessionManager {
                 clientEnv: env,
                 cwd: cwd
             )
+            if initial.exitCode != 0 {
+                sendResponse([
+                    "type": "session_result",
+                    "status": "cancelled",
+                    "exit_code": initial.exitCode,
+                    "stdout": "",
+                    "stderr": initial.stderr
+                ], to: clientFd)
+                dismissPanel()
+                return
+            }
             if let pd = initial.promptDirective {
                 viewModel.prompt = pd
             }

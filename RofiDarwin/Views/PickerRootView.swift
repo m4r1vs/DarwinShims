@@ -65,7 +65,7 @@ public struct PickerRootView: View {
                             }
                         }
                         .frame(maxHeight: viewModel.columns > 1 && viewModel.themeConfig.iconSize >= 100 ? 520 : 360)
-                        .onChange(of: viewModel.selectedIndex) { newIndex in
+                        .onChange(of: viewModel.selectedIndex) { _, newIndex in
                             if viewModel.filteredItems.indices.contains(newIndex) {
                                 let targetId = viewModel.filteredItems[newIndex].id
                                 withAnimation(.easeInOut(duration: 0.1)) {

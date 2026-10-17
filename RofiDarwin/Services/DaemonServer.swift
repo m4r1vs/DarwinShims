@@ -28,7 +28,7 @@ public final class DaemonServer {
     public func start() {
         signal(SIGPIPE, SIG_IGN)
 
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             SessionManager.shared.sendResponseCallback = { [weak self] clientFd, response in
                 self?.sendResponse(response, to: clientFd)
             }
@@ -65,7 +65,7 @@ public final class DaemonServer {
             return
         }
 
-        var flags = fcntl(fd, F_GETFL, 0)
+        let flags = fcntl(fd, F_GETFL, 0)
         _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
 
         var addr = sockaddr_un()
@@ -130,7 +130,7 @@ public final class DaemonServer {
             var nosigpipe: Int32 = 1
             setsockopt(clientFd, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
 
-            var flags = fcntl(clientFd, F_GETFL, 0)
+            let flags = fcntl(clientFd, F_GETFL, 0)
             _ = fcntl(clientFd, F_SETFL, flags | O_NONBLOCK)
 
             let client = ClientConnection(fd: clientFd)
