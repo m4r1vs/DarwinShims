@@ -244,6 +244,9 @@ public final class DaemonServer {
                     result = SessionManager.shared.testAccept()
                 case "cancel", "dismiss":
                     result = SessionManager.shared.testCancel()
+                case "type_text":
+                    let text = msg["text"] as? String ?? ""
+                    result = SessionManager.shared.typeText(text)
                 default:
                     result = ["status": "error", "message": "Unknown action: \(action)"]
                 }

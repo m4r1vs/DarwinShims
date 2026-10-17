@@ -9,9 +9,11 @@ public final class SessionManager {
     public private(set) var panel: RofiPanel!
     public private(set) var activeClientFd: Int32?
     public var sendResponseCallback: ((Int32, [String: Any]) -> Void)?
+    private var keyEventMonitor: Any?
 
     private init() {
         setupPanel()
+        setupKeyMonitor()
     }
 
     public func setupPanel() {
@@ -159,6 +161,98 @@ public final class SessionManager {
         }
     }
 
+    // MARK: - Native Key Event Interception (NSEvent local monitor)
+
+    private func setupKeyMonitor() {
+        guard keyEventMonitor == nil else { return }
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self, self.isPickerActive else {
+                return event
+            }
+            return self.handleKeyEvent(event)
+        }
+    }
+
+    public var isPickerActive: Bool {
+        return viewModel.isVisible && panel != nil && panel.isVisible
+    }
+
+    public func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let isCtrl = flags.contains(.control)
+        let isAlt = flags.contains(.option)
+        let isShift = flags.contains(.shift)
+        let noModifiers = flags.isDisjoint(with: [.control, .option, .command])
+        let keyCode = event.keyCode
+
+        // Cancel: Escape (53)
+        if keyCode == 53 {
+            cancelCurrentSession()
+            return nil
+        }
+
+        // Accept Entry: Return (36), KP_Enter (76)
+        if (noModifiers || isShift) && (keyCode == 36 || keyCode == 76) {
+            acceptCurrentSession()
+            return nil
+        }
+
+        // kb-row-up: Control+k, Alt+k, Up Arrow (126)
+        if ((isCtrl || isAlt) && keyCode == 40) || (noModifiers && keyCode == 126) {
+            viewModel.moveSelection(delta: -1, wrap: true)
+            return nil
+        }
+
+        // kb-row-down: Control+j, Alt+j, Down Arrow (125)
+        if ((isCtrl || isAlt) && keyCode == 38) || (noModifiers && keyCode == 125) {
+            viewModel.moveSelection(delta: 1, wrap: true)
+            return nil
+        }
+
+        // kb-row-right: Control+l, Alt+l
+        if (isCtrl || isAlt) && keyCode == 37 {
+            viewModel.moveHorizontal(delta: 1)
+            return nil
+        }
+
+        // kb-row-left: Control+h, Alt+h
+        if (isCtrl || isAlt) && keyCode == 4 {
+            viewModel.moveHorizontal(delta: -1)
+            return nil
+        }
+
+        // Plain Left/Right arrows in multi-column grid
+        if noModifiers && keyCode == 124 && (viewModel.columns > 1 || viewModel.isGridMode) {
+            viewModel.moveHorizontal(delta: 1)
+            return nil
+        }
+        if noModifiers && keyCode == 123 && (viewModel.columns > 1 || viewModel.isGridMode) {
+            viewModel.moveHorizontal(delta: -1)
+            return nil
+        }
+
+        // kb-page-prev: Control+y, Alt+y, PageUp (116)
+        if ((isCtrl || isAlt) && keyCode == 16) || (noModifiers && keyCode == 116) {
+            viewModel.pageSelection(delta: -5)
+            return nil
+        }
+
+        // kb-page-next: Control+e, Alt+e, PageDown (121)
+        if ((isCtrl || isAlt) && keyCode == 14) || (noModifiers && keyCode == 121) {
+            viewModel.pageSelection(delta: 5)
+            return nil
+        }
+
+        // kb-remove-char-back: BackSpace (51) with or without Shift
+        if keyCode == 51 {
+            // Forward event to search field
+            return event
+        }
+
+        // Forward normal text input to search field
+        return event
+    }
+
     // MARK: - Test Control Actions
 
     public func getState() -> [String: Any] {
@@ -170,10 +264,20 @@ public final class SessionManager {
             "selected_index": open ? viewModel.selectedIndex : -1,
             "row_count": open ? viewModel.filteredItems.count : 0,
             "prompt": viewModel.prompt,
-            "layout": "list",
+            "layout": viewModel.columns > 1 ? "grid" : "list",
+            "layout_config": [
+                "columns": viewModel.columns
+            ],
             "selected_text": open ? viewModel.getSelectedText() : "",
-            "input_text": viewModel.searchText
+            "input_text": viewModel.searchText,
+            "custom_query": viewModel.searchText
         ]
+    }
+
+    public func typeText(_ text: String) -> [String: Any] {
+        viewModel.searchText = text
+        viewModel.filterItems()
+        return getState()
     }
 
     public func sendKey(key: String, modifiers: [String] = []) -> [String: Any] {

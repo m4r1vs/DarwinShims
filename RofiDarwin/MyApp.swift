@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Ignore SIGPIPE globally so writes to broken sockets return EPIPE rather than killing daemon
         signal(SIGPIPE, SIG_IGN)
 
+        // Register bundled Reforma 2018 fonts into CoreText process cache
+        Typography.registerBundledFonts()
+
         // App runs as accessory - completely hidden from Dock and Cmd+Tab switcher
         NSApp.setActivationPolicy(.accessory)
 

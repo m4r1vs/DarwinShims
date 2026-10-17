@@ -3,6 +3,7 @@ import SwiftUI
 public struct PickerRootView: View {
     @ObservedObject var viewModel: PickerViewModel
     @FocusState private var isFieldFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(viewModel: PickerViewModel) {
         self.viewModel = viewModel
@@ -13,67 +14,71 @@ public struct PickerRootView: View {
             // Search / Input Bar
             HStack(spacing: 12) {
                 Text(viewModel.prompt)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(Color(white: 0.95))
+                    .font(.reformaNegra(size: 14))
+                    .foregroundColor(colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.15))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.12))
+                    .background(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.06))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 if viewModel.isPassword {
                     SecureField("", text: $viewModel.searchText)
-                        .font(.system(size: 15))
+                        .font(.reformaGris(size: 15))
                         .textFieldStyle(.plain)
-                        .foregroundColor(.white)
+                        .foregroundColor(colorScheme == .dark ? .white : .black)
                         .focused($isFieldFocused)
                 } else {
                     TextField("", text: $viewModel.searchText)
-                        .font(.system(size: 15))
+                        .font(.reformaGris(size: 15))
                         .textFieldStyle(.plain)
-                        .foregroundColor(.white)
+                        .foregroundColor(colorScheme == .dark ? .white : .black)
                         .focused($isFieldFocused)
                 }
 
                 if !viewModel.searchText.isEmpty {
                     Button(action: { viewModel.searchText = "" }) {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.gray)
+                            .foregroundColor(colorScheme == .dark ? Color(white: 0.6) : Color(white: 0.4))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.85))
+            .background(colorScheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.02))
 
             Divider()
-                .background(Color.white.opacity(0.1))
+                .background(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08))
 
             // Items List
             if !viewModel.filteredItems.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: 3) {
                             ForEach(Array(viewModel.filteredItems.enumerated()), id: \.element.id) { index, item in
                                 let isSelected = (index == viewModel.selectedIndex)
                                 HStack(spacing: 12) {
                                     if let iconPath = item.iconPath, !iconPath.isEmpty {
                                         Image(systemName: "circle.fill")
                                             .font(.system(size: 8))
-                                            .foregroundColor(.gray)
+                                            .foregroundColor(colorScheme == .dark ? .gray : Color(white: 0.5))
                                     }
 
                                     Text(item.displayText)
-                                        .font(.system(size: 14))
-                                        .foregroundColor(isSelected ? .white : Color(white: 0.88))
+                                        .font(.reformaGris(size: 14))
+                                        .foregroundColor(
+                                            isSelected
+                                                ? (colorScheme == .dark ? .white : .black)
+                                                : (colorScheme == .dark ? Color(white: 0.88) : Color(white: 0.15))
+                                        )
                                         .lineLimit(1)
 
                                     Spacer()
 
                                     if let info = item.info, !info.isEmpty {
                                         Text(info)
-                                            .font(.system(size: 12))
-                                            .foregroundColor(.gray)
+                                            .font(.reformaBlanca(size: 12))
+                                            .foregroundColor(colorScheme == .dark ? Color(white: 0.6) : Color(white: 0.45))
                                             .lineLimit(1)
                                     }
                                 }
@@ -81,10 +86,10 @@ public struct PickerRootView: View {
                                 .padding(.vertical, 7)
                                 .background(
                                     isSelected
-                                        ? Color.blue.opacity(0.4)
+                                        ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
                                         : Color.clear
                                 )
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
                                 .id(item.id)
                             }
@@ -105,13 +110,17 @@ public struct PickerRootView: View {
             }
         }
         .frame(width: 640)
-        .background(
-            Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.92)
+        .glassEffect(
+            .clear.tint(colorScheme == .dark ? Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.75) : Color.white.opacity(0.7)),
+            in: .rect(cornerRadius: 28)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .clipShape(RoundedRectangle(cornerRadius: 28))
         .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.white.opacity(0.15), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 28)
+                .stroke(
+                    colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.1),
+                    lineWidth: 1
+                )
         )
         .onAppear {
             isFieldFocused = true

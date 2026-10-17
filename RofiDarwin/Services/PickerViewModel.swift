@@ -13,6 +13,11 @@ public final class PickerViewModel: ObservableObject {
     @Published public var filteredItems: [RofiItem] = []
     @Published public var selectedIndex: Int = 0
     @Published public var isVisible: Bool = false
+    @Published public var columns: Int = 1
+
+    public var isGridMode: Bool {
+        columns > 1
+    }
 
     public var isCaseInsensitive: Bool = true
     public var formatIndex: Bool = false
@@ -32,6 +37,7 @@ public final class PickerViewModel: ObservableObject {
         self.formatIndex = false
         self.isPassword = false
         self.displayColumns = nil
+        self.columns = 1
 
         var p = prompt
         var i = 0
@@ -51,6 +57,15 @@ public final class PickerViewModel: ObservableObject {
                 self.isPassword = true
             } else if arg == "-display-columns" && i + 1 < args.count {
                 self.displayColumns = Int(args[i + 1])
+                i += 1
+            } else if arg == "-theme-str" && i + 1 < args.count {
+                let themeStr = args[i + 1]
+                if let regex = try? NSRegularExpression(pattern: "columns:\\s*(\\d+)", options: .caseInsensitive),
+                   let match = regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)),
+                   let range = Range(match.range(at: 1), in: themeStr),
+                   let parsedCols = Int(themeStr[range]) {
+                    self.columns = parsedCols
+                }
                 i += 1
             }
             i += 1
@@ -99,23 +114,30 @@ public final class PickerViewModel: ObservableObject {
         }
     }
 
-    public func moveSelection(delta: Int) {
+    public func moveSelection(delta: Int, wrap: Bool = true) {
         guard !filteredItems.isEmpty else {
             selectedIndex = 0
             return
         }
         let count = filteredItems.count
-        var next = selectedIndex + delta
-        if next < 0 {
-            next = 0
-        } else if next >= count {
-            next = count - 1
+        if wrap {
+            selectedIndex = (selectedIndex + delta % count + count) % count
+        } else {
+            selectedIndex = max(0, min(count - 1, selectedIndex + delta))
         }
-        selectedIndex = next
+    }
+
+    public func moveHorizontal(delta: Int) {
+        moveSelection(delta: delta, wrap: false)
     }
 
     public func pageSelection(delta: Int) {
-        moveSelection(delta: delta)
+        guard !filteredItems.isEmpty else {
+            selectedIndex = 0
+            return
+        }
+        let count = filteredItems.count
+        selectedIndex = max(0, min(count - 1, selectedIndex + delta))
     }
 
     public func selectedOutput() -> String {
@@ -157,13 +179,17 @@ public final class PickerViewModel: ObservableObject {
         }
 
         if ((hasCtrl || hasAlt) && lowerKey == "j") || lowerKey == "down" || lowerKey == "arrowdown" {
-            moveSelection(delta: 1)
+            moveSelection(delta: 1, wrap: true)
         } else if ((hasCtrl || hasAlt) && lowerKey == "k") || lowerKey == "up" || lowerKey == "arrowup" {
-            moveSelection(delta: -1)
+            moveSelection(delta: -1, wrap: true)
+        } else if ((hasCtrl || hasAlt) && lowerKey == "l") || lowerKey == "right" || lowerKey == "arrowright" {
+            moveHorizontal(delta: 1)
+        } else if ((hasCtrl || hasAlt) && lowerKey == "h") || lowerKey == "left" || lowerKey == "arrowleft" {
+            moveHorizontal(delta: -1)
         } else if ((hasCtrl || hasAlt) && lowerKey == "y") || lowerKey == "pageup" {
-            pageSelection(delta: -10)
+            pageSelection(delta: -5)
         } else if ((hasCtrl || hasAlt) && lowerKey == "e") || lowerKey == "pagedown" {
-            pageSelection(delta: 10)
+            pageSelection(delta: 5)
         } else if lowerKey == "backspace" {
             if !searchText.isEmpty {
                 searchText.removeLast()

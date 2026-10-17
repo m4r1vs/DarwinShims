@@ -183,10 +183,27 @@ func main() {
 
     // Gather stdin if available
     var stdinText = ""
+    var isStdinEOF = false
     if isatty(STDIN_FILENO) == 0 {
-        let inputData = FileHandle.standardInput.readDataToEndOfFile()
-        if let str = String(data: inputData, encoding: .utf8) {
-            stdinText = str
+        let flags = fcntl(STDIN_FILENO, F_GETFL, 0)
+        _ = fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK)
+
+        var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        _ = poll(&pfd, 1, 20)
+
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = read(STDIN_FILENO, &buffer, buffer.count)
+            if n > 0 {
+                if let str = String(bytes: buffer[0..<n], encoding: .utf8) {
+                    stdinText += str
+                }
+            } else if n == 0 {
+                isStdinEOF = true
+                break
+            } else {
+                break
+            }
         }
     }
 
@@ -214,6 +231,39 @@ func main() {
         FileHandle.standardError.write(Data("Error: Failed to send request to daemon\n".utf8))
         close(fd)
         exit(1)
+    }
+
+    // If stdin is not yet at EOF, stream subsequent chunks in a background queue
+    if isatty(STDIN_FILENO) == 0 && !isStdinEOF {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var streamBuffer = [UInt8](repeating: 0, count: 65536)
+            while activeSocketFd >= 0 {
+                var streamPfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+                let pollRet = poll(&streamPfd, 1, 50)
+                if pollRet > 0 {
+                    let n = read(STDIN_FILENO, &streamBuffer, streamBuffer.count)
+                    if n > 0 {
+                        let chunk = String(bytes: streamBuffer[0..<n], encoding: .utf8) ?? ""
+                        let msg: [String: Any] = ["type": "stdin_chunk", "data": chunk]
+                        if let chunkData = try? JSONSerialization.data(withJSONObject: msg) {
+                            var chunkLen = UInt32(chunkData.count).bigEndian
+                            var chunkFrame = Data(bytes: &chunkLen, count: 4)
+                            chunkFrame.append(chunkData)
+                            _ = writeAll(fd: fd, data: chunkFrame)
+                        }
+                    } else if n == 0 {
+                        let eofMsg: [String: Any] = ["type": "stdin_eof"]
+                        if let eofData = try? JSONSerialization.data(withJSONObject: eofMsg) {
+                            var eofLen = UInt32(eofData.count).bigEndian
+                            var eofFrame = Data(bytes: &eofLen, count: 4)
+                            eofFrame.append(eofData)
+                            _ = writeAll(fd: fd, data: eofFrame)
+                        }
+                        break
+                    }
+                }
+            }
+        }
     }
 
     // Read response frame
