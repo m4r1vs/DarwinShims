@@ -418,6 +418,8 @@ class MockRofiDaemon:
                     "prompt": self.prompt,
                     "row_count": len(self.items),
                     "items_count": len(self.items),
+                    "filtered_count": len([it for it in self.items if not self.custom_query or self.custom_query.lower() in it.lower()]),
+                    "panel_height": 420.0,
                     "items": clean_items,
                     "raw_items": self.items,
                     "selected_index": self.selected_index,
@@ -432,12 +434,36 @@ class MockRofiDaemon:
                 mods = frame.get("modifiers", [])
                 cols = self.layout_config.get("columns", 1)
                 total = len(self.items)
+
+                if key in ("escape", "esc"):
+                    if self.custom_query:
+                        self.custom_query = ""
+                    else:
+                        self._trigger_cancel()
+                    return {"status": "ok", "selected_index": self.selected_index, "custom_query": self.custom_query}
                 
                 if "ctrl" in mods or "alt" in mods:
                     if key == "j": # Down
-                        if total > 0: self.selected_index = (self.selected_index + 1) % total
+                        if total > 0:
+                            if cols > 1:
+                                nxt = self.selected_index + cols
+                                if nxt >= total:
+                                    nxt = self.selected_index % cols
+                                self.selected_index = min(nxt, total - 1)
+                            else:
+                                self.selected_index = (self.selected_index + 1) % total
                     elif key == "k": # Up
-                        if total > 0: self.selected_index = (self.selected_index - 1 + total) % total
+                        if total > 0:
+                            if cols > 1:
+                                nxt = self.selected_index - cols
+                                if nxt < 0:
+                                    last_row_idx = self.selected_index
+                                    while last_row_idx + cols < total:
+                                        last_row_idx += cols
+                                    nxt = last_row_idx
+                                self.selected_index = min(nxt, total - 1)
+                            else:
+                                self.selected_index = (self.selected_index - 1 + total) % total
                     elif key == "l": # Right in grid
                         if total > 0: self.selected_index = min(self.selected_index + 1, total - 1)
                     elif key == "h": # Left in grid
@@ -448,9 +474,26 @@ class MockRofiDaemon:
                         if total > 0: self.selected_index = max(self.selected_index - 5, 0)
                 else:
                     if key == "up":
-                        if total > 0: self.selected_index = (self.selected_index - 1 + total) % total
+                        if total > 0:
+                            if cols > 1:
+                                nxt = self.selected_index - cols
+                                if nxt < 0:
+                                    last_row_idx = self.selected_index
+                                    while last_row_idx + cols < total:
+                                        last_row_idx += cols
+                                    nxt = last_row_idx
+                                self.selected_index = min(nxt, total - 1)
+                            else:
+                                self.selected_index = (self.selected_index - 1 + total) % total
                     elif key == "down":
-                        if total > 0: self.selected_index = (self.selected_index + 1) % total
+                        if total > 0:
+                            if cols > 1:
+                                nxt = self.selected_index + cols
+                                if nxt >= total:
+                                    nxt = self.selected_index % cols
+                                self.selected_index = min(nxt, total - 1)
+                            else:
+                                self.selected_index = (self.selected_index + 1) % total
                     elif key == "right" and cols > 1:
                         if total > 0: self.selected_index = min(self.selected_index + 1, total - 1)
                     elif key == "left" and cols > 1:

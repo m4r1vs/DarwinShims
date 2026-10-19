@@ -5,6 +5,7 @@ public struct PickerRootView: View {
     @ObservedObject var viewModel: PickerViewModel
     @FocusState private var isFieldFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @State private var hoveredIndex: Int? = nil
 
     public init(viewModel: PickerViewModel) {
         self.viewModel = viewModel
@@ -55,29 +56,39 @@ public struct PickerRootView: View {
                 Divider()
                     .background(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08))
 
-                if !viewModel.filteredItems.isEmpty {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            if viewModel.columns > 1 {
-                                renderGridView()
-                            } else {
-                                renderListView()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        if viewModel.filteredItems.isEmpty {
+                            VStack(spacing: 8) {
+                                Spacer().frame(height: 50)
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 28))
+                                    .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+                                Text("No matching results")
+                                    .font(.reformaBlanca(size: 13))
+                                    .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.4) : Color.black.opacity(0.4))
+                                Spacer()
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else if viewModel.columns > 1 {
+                            renderGridView()
+                        } else {
+                            renderListView()
                         }
-                        .frame(maxHeight: viewModel.columns > 1 && viewModel.themeConfig.iconSize >= 100 ? 520 : 360)
-                        .onChange(of: viewModel.selectedIndex) { _, newIndex in
-                            if viewModel.filteredItems.indices.contains(newIndex) {
-                                let targetId = viewModel.filteredItems[newIndex].id
-                                withAnimation(.easeInOut(duration: 0.1)) {
-                                    proxy.scrollTo(targetId, anchor: .center)
-                                }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .onChange(of: viewModel.selectedIndex) { _, newIndex in
+                        if viewModel.filteredItems.indices.contains(newIndex) {
+                            let targetId = viewModel.filteredItems[newIndex].id
+                            withAnimation(.easeInOut(duration: 0.1)) {
+                                proxy.scrollTo(targetId, anchor: .center)
                             }
                         }
                     }
                 }
             }
         }
-        .frame(width: containerWidth)
+        .frame(width: viewModel.panelSize.width, height: viewModel.panelSize.height, alignment: .top)
         .glassEffect(
             .clear.tint(colorScheme == .dark ? Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.75) : Color.white.opacity(0.7)),
             in: .rect(cornerRadius: 28)
@@ -93,19 +104,9 @@ public struct PickerRootView: View {
         .onAppear {
             isFieldFocused = true
         }
-    }
-
-    private var containerWidth: CGFloat {
-        if !viewModel.themeConfig.listviewEnabled {
-            return 600
+        .onChange(of: viewModel.filteredItems.count) { _, _ in
+            hoveredIndex = nil
         }
-        if viewModel.columns == 3 && viewModel.themeConfig.iconSize >= 100 {
-            return 840
-        }
-        if viewModel.columns >= 10 {
-            return 740
-        }
-        return 640
     }
 
     // MARK: - 1-Column List Layout
@@ -169,10 +170,23 @@ public struct PickerRootView: View {
                 .background(
                     isSelected
                         ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
-                        : Color.clear
+                        : (hoveredIndex == index
+                            ? (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04))
+                            : Color.clear)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
+                .onHover { inside in
+                    if inside { hoveredIndex = index } else if hoveredIndex == index { hoveredIndex = nil }
+                }
+                .onTapGesture {
+                    viewModel.selectedIndex = index
+                    if viewModel.multiSelect {
+                        viewModel.toggleMultiSelect(index: item.originalIndex)
+                    } else {
+                        SessionManager.shared.acceptCurrentSession()
+                    }
+                }
                 .id(item.id)
             }
         }
@@ -197,7 +211,12 @@ public struct PickerRootView: View {
                         AsyncThumbnailView(path: item.iconPath, targetSize: iconSize)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 12)
-                                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 3)
+                                    .stroke(
+                                        isSelected
+                                            ? Color.accentColor
+                                            : (hoveredIndex == index ? Color.white.opacity(0.35) : Color.clear),
+                                        lineWidth: isSelected ? 3 : 1.5
+                                    )
                             )
                     } else if !viewModel.themeConfig.elementTextEnabled {
                         // Emoji grid item: 50px icon with hidden text
@@ -231,9 +250,23 @@ public struct PickerRootView: View {
                 .background(
                     isSelected && viewModel.themeConfig.iconSize < 100
                         ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
-                        : Color.clear
+                        : (hoveredIndex == index && viewModel.themeConfig.iconSize < 100
+                            ? (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04))
+                            : Color.clear)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    if inside { hoveredIndex = index } else if hoveredIndex == index { hoveredIndex = nil }
+                }
+                .onTapGesture {
+                    viewModel.selectedIndex = index
+                    if viewModel.multiSelect {
+                        viewModel.toggleMultiSelect(index: item.originalIndex)
+                    } else {
+                        SessionManager.shared.acceptCurrentSession()
+                    }
+                }
                 .id(item.id)
             }
         }

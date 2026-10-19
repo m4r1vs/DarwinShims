@@ -24,6 +24,26 @@ public final class PickerViewModel: ObservableObject {
         themeConfig.columns > 1
     }
 
+    public var panelSize: CGSize {
+        if !themeConfig.listviewEnabled {
+            // Compact input bar mode
+            return CGSize(width: 600, height: 56)
+        } else if columns > 1 {
+            if themeConfig.iconSize >= 100 {
+                // 3x4 Wallpaper Grid
+                return CGSize(width: 840, height: 580)
+            } else if columns >= 10 {
+                // 12x8 Emoji Grid
+                return CGSize(width: 740, height: 500)
+            } else {
+                return CGSize(width: 720, height: 460)
+            }
+        } else {
+            // Standard 1-column list
+            return CGSize(width: 640, height: 420)
+        }
+    }
+
     public var isCaseInsensitive: Bool = true
     public var formatIndex: Bool = false
     public var isPassword: Bool = false
@@ -217,7 +237,7 @@ public final class PickerViewModel: ObservableObject {
         }
 
         if filteredItems.isEmpty {
-            selectedIndex = -1
+            selectedIndex = searchText.isEmpty ? 0 : -1
         } else if selectedIndex >= filteredItems.count {
             selectedIndex = max(0, filteredItems.count - 1)
         } else if selectedIndex < 0 {
@@ -227,7 +247,6 @@ public final class PickerViewModel: ObservableObject {
 
     public func moveSelection(delta: Int, wrap: Bool = true) {
         guard !filteredItems.isEmpty else {
-            selectedIndex = -1
             return
         }
         let count = filteredItems.count
@@ -235,16 +254,39 @@ public final class PickerViewModel: ObservableObject {
             selectedIndex = (delta > 0) ? 0 : count - 1
             return
         }
-        if wrap {
-            selectedIndex = (selectedIndex + delta % count + count) % count
+
+        if isGridMode {
+            let cols = max(1, columns)
+            if delta > 0 {
+                let next = selectedIndex + cols
+                if next < count {
+                    selectedIndex = next
+                } else if wrap {
+                    selectedIndex = selectedIndex % cols
+                } else {
+                    selectedIndex = count - 1
+                }
+            } else if delta < 0 {
+                let prev = selectedIndex - cols
+                if prev >= 0 {
+                    selectedIndex = prev
+                } else if wrap {
+                    var bottom = selectedIndex
+                    while bottom + cols < count { bottom += cols }
+                    selectedIndex = bottom
+                }
+            }
         } else {
-            selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+            if wrap {
+                selectedIndex = (selectedIndex + delta % count + count) % count
+            } else {
+                selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+            }
         }
     }
 
     public func moveHorizontal(delta: Int) {
         guard !filteredItems.isEmpty else {
-            selectedIndex = -1
             return
         }
         let count = filteredItems.count
@@ -257,7 +299,6 @@ public final class PickerViewModel: ObservableObject {
 
     public func pageSelection(delta: Int) {
         guard !filteredItems.isEmpty else {
-            selectedIndex = -1
             return
         }
         let count = filteredItems.count

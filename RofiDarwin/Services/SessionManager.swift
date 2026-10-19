@@ -10,6 +10,7 @@ public final class SessionManager {
     public private(set) var activeClientFd: Int32?
     public var sendResponseCallback: ((Int32, [String: Any]) -> Void)?
     private var keyEventMonitor: Any?
+    private var previousApp: NSRunningApplication?
 
     public private(set) var sessionArgs: [String] = []
     public private(set) var sessionEnv: [String: String] = [:]
@@ -24,6 +25,7 @@ public final class SessionManager {
         let contentRect = NSRect(x: 0, y: 0, width: 640, height: 420)
         panel = RofiPanel(contentRect: contentRect)
         let hostingView = NSHostingView(rootView: PickerRootView(viewModel: viewModel))
+        hostingView.sizingOptions = []
         panel.contentView = hostingView
 
         panel.onAccept = { [weak self] in
@@ -61,6 +63,12 @@ public final class SessionManager {
         cwd: String,
         stdinText: String
     ) {
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousApp = front
+        }
+        NSApp.unhide(nil)
+
         if let prevFd = activeClientFd, prevFd != clientFd {
             sendResponse([
                 "type": "session_result",
@@ -173,33 +181,8 @@ public final class SessionManager {
     }
 
     private func updatePanelGeometry() {
-        let width: CGFloat
-        let height: CGFloat
-
-        if !viewModel.themeConfig.listviewEnabled {
-            // Compact input bar mode
-            width = 600
-            height = 56
-        } else if viewModel.columns > 1 {
-            if viewModel.themeConfig.iconSize >= 100 {
-                // 3x4 Wallpaper Grid
-                width = 840
-                height = 580
-            } else if viewModel.columns >= 10 {
-                // 12x8 Emoji Grid
-                width = 740
-                height = 500
-            } else {
-                width = 720
-                height = 460
-            }
-        } else {
-            // Standard 1-column list
-            width = 640
-            height = 420
-        }
-
-        panel.setContentSize(NSSize(width: width, height: height))
+        let size = viewModel.panelSize
+        panel.setContentSize(size)
 
         let mouseLoc = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first { NSMouseInRect(mouseLoc, $0.frame, false) }
@@ -208,16 +191,15 @@ public final class SessionManager {
 
         if let screen = targetScreen {
             let screenRect = screen.visibleFrame
-            let x = screenRect.origin.x + (screenRect.width - width) / 2.0
-            let y = screenRect.origin.y + (screenRect.height - height) * 0.65
+            let x = screenRect.origin.x + (screenRect.width - size.width) / 2.0
+            let y = screenRect.origin.y + (screenRect.height - size.height) * 0.65
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
     }
 
     public func acceptCurrentSession() {
         guard let clientFd = activeClientFd else {
-            panel.orderOut(nil)
-            viewModel.isVisible = false
+            dismissPanel()
             return
         }
 
@@ -313,7 +295,7 @@ public final class SessionManager {
                         "stdout": "\(item.displayText)\n",
                         "stderr": ""
                     ], to: clientFd)
-                    dismissPanel()
+                    dismissPanel(restoreFocus: false)
                     return
                 }
             }
@@ -361,7 +343,7 @@ public final class SessionManager {
                 "stdout": "\(item.displayText)\n",
                 "stderr": ""
             ], to: clientFd)
-            dismissPanel()
+            dismissPanel(restoreFocus: false)
             return
         }
 
@@ -427,10 +409,19 @@ public final class SessionManager {
         dismissPanel()
     }
 
-    private func dismissPanel() {
+    private func dismissPanel(restoreFocus: Bool = true) {
         panel.orderOut(nil)
         viewModel.isVisible = false
         activeClientFd = nil
+
+        if restoreFocus {
+            if let app = previousApp, !app.isTerminated, app.activate() {
+                // Restored focus to previous application
+            } else {
+                NSApp.hide(nil)
+            }
+        }
+        previousApp = nil
     }
 
     public func handleClientDisconnect(clientFd: Int32) {
@@ -465,7 +456,14 @@ public final class SessionManager {
 
         // Cancel: Escape (53)
         if keyCode == 53 {
-            cancelCurrentSession()
+            if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() {
+                return event
+            }
+            if !viewModel.searchText.isEmpty {
+                viewModel.searchText = ""
+            } else {
+                cancelCurrentSession()
+            }
             return nil
         }
 
@@ -605,8 +603,8 @@ public final class SessionManager {
 
         let selIdx = viewModel.selectedIndex
         let selText: String
-        if selIdx >= 0 && selIdx < viewModel.allItems.count {
-            selText = viewModel.allItems[selIdx].displayText
+        if selIdx >= 0 && selIdx < viewModel.filteredItems.count {
+            selText = viewModel.filteredItems[selIdx].displayText
         } else {
             selText = viewModel.searchText
         }
@@ -616,8 +614,10 @@ public final class SessionManager {
             "visible": open,
             "is_open": open,
             "prompt": viewModel.prompt,
-            "row_count": viewModel.allItems.count,
+            "row_count": viewModel.filteredItems.count,
             "items_count": viewModel.allItems.count,
+            "filtered_count": viewModel.filteredItems.count,
+            "panel_height": panel.frame.height,
             "items": cleanItems,
             "raw_items": rawItems,
             "selected_index": open ? viewModel.selectedIndex : -1,
@@ -646,7 +646,11 @@ public final class SessionManager {
             return getState()
         }
         if lower == "escape" || lower == "esc" {
-            cancelCurrentSession()
+            if !viewModel.searchText.isEmpty {
+                viewModel.searchText = ""
+            } else {
+                cancelCurrentSession()
+            }
             return getState()
         }
 
@@ -668,7 +672,7 @@ public final class SessionManager {
     }
 
     public func selectIndex(_ index: Int) -> [String: Any] {
-        if index >= 0 && index < viewModel.allItems.count {
+        if index >= 0 && index < viewModel.filteredItems.count {
             viewModel.selectedIndex = index
         }
         return [

@@ -21,7 +21,7 @@ public final class RofiPanel: NSPanel {
         self.hasShadow = true
         self.titleVisibility = .hidden
         self.titlebarAppearsTransparent = true
-        self.isMovableByWindowBackground = true
+        self.isMovableByWindowBackground = false
         self.hidesOnDeactivate = false
     }
 
