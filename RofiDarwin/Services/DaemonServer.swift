@@ -204,12 +204,14 @@ public final class DaemonServer {
                 let env = msg["env"] as? [String: String] ?? [:]
                 let cwd = msg["cwd"] as? String ?? ""
                 let stdinText = msg["stdin"] as? String ?? ""
+                let stdinEOF = msg["stdin_eof"] as? Bool ?? true
                 SessionManager.shared.startSession(
                     clientFd: clientFd,
                     args: args,
                     env: env,
                     cwd: cwd,
-                    stdinText: stdinText
+                    stdinText: stdinText,
+                    stdinEOF: stdinEOF
                 )
                 return
             }
@@ -221,6 +223,7 @@ public final class DaemonServer {
                 SessionManager.shared.appendStdin(clientFd: clientFd, chunk: data)
                 return
             } else if msgType == "stdin_eof" {
+                SessionManager.shared.finishStdin(clientFd: clientFd)
                 return
             }
 

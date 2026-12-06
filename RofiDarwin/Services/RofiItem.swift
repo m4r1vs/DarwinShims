@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RofiItem: Identifiable, Equatable {
+nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
     public let id: Int
     public let originalIndex: Int
     public let rawLine: String
@@ -13,6 +13,10 @@ public struct RofiItem: Identifiable, Equatable {
     public var metadata: [String: String]
     public var isApplication: Bool
     public var appBundlePath: String?
+    public var isScriptEntry: Bool
+    public var scriptExec: [String]?
+    public var isNonSelectable: Bool
+    public var clipboardEntryId: String?
 
     public init(
         id: Int,
@@ -20,13 +24,23 @@ public struct RofiItem: Identifiable, Equatable {
         rawLine: String,
         displayColumns: Int? = nil,
         isApplication: Bool = false,
-        appBundlePath: String? = nil
+        appBundlePath: String? = nil,
+        isScriptEntry: Bool = false,
+        scriptExec: [String]? = nil,
+        subtitle: String? = nil,
+        iconPath: String? = nil,
+        meta: String? = nil,
+        isNonSelectable: Bool = false,
+        clipboardEntryId: String? = nil
     ) {
         self.id = id
         self.originalIndex = originalIndex
         self.rawLine = rawLine
         self.isApplication = isApplication
         self.appBundlePath = appBundlePath
+        self.isScriptEntry = isScriptEntry
+        self.scriptExec = scriptExec
+        self.clipboardEntryId = clipboardEntryId
 
         var extractedRawText = rawLine
         var extractedMeta: [String: String] = [:]
@@ -51,9 +65,11 @@ public struct RofiItem: Identifiable, Equatable {
 
         self.rawText = extractedRawText
         self.metadata = extractedMeta
-        self.iconPath = extractedMeta["icon"]
+        self.subtitle = subtitle
+        self.iconPath = iconPath ?? extractedMeta["icon"]
         self.info = extractedMeta["info"]
-        self.meta = extractedMeta["meta"]
+        self.meta = meta ?? extractedMeta["meta"]
+        self.isNonSelectable = isNonSelectable || (extractedMeta["nonselectable"]?.lowercased() == "true")
 
         // Project display column if specified (1-based index, tab-separated)
         let projectedText: String
@@ -69,6 +85,28 @@ public struct RofiItem: Identifiable, Equatable {
         }
 
         self.displayText = RofiItem.stripMarkupAndIsolates(projectedText)
+    }
+
+    public func withIndex(_ newIndex: Int) -> RofiItem {
+        var copy = RofiItem(
+            id: newIndex,
+            originalIndex: newIndex,
+            rawLine: rawLine,
+            displayColumns: nil,
+            isApplication: isApplication,
+            appBundlePath: appBundlePath,
+            isScriptEntry: isScriptEntry,
+            scriptExec: scriptExec,
+            subtitle: subtitle,
+            iconPath: iconPath,
+            meta: meta,
+            isNonSelectable: isNonSelectable,
+            clipboardEntryId: clipboardEntryId
+        )
+        copy.displayText = displayText
+        copy.info = info
+        copy.metadata = metadata
+        return copy
     }
 
     public static func stripMarkupAndIsolates(_ str: String) -> String {

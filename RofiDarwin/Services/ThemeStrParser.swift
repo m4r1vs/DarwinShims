@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ThemeConfig: Equatable {
+nonisolated public struct ThemeConfig: Equatable, Sendable {
     public var columns: Int = 1
     public var lines: Int? = nil
     public var listviewEnabled: Bool = true
@@ -8,6 +8,7 @@ public struct ThemeConfig: Equatable {
     public var iconSize: Int = 24
     public var iconEnabled: Bool = true
     public var elementTextEnabled: Bool = true
+    public var elementTextFontSize: Int? = nil
     public var placeholder: String? = nil
     public var windowWidth: String? = nil
     public var windowPadding: String? = nil
@@ -15,7 +16,7 @@ public struct ThemeConfig: Equatable {
     public init() {}
 }
 
-public enum ThemeStrParser {
+nonisolated public enum ThemeStrParser {
     public static func parse(themeStr: String, existing: ThemeConfig = ThemeConfig()) -> ThemeConfig {
         var config = existing
 
@@ -35,7 +36,7 @@ public enum ThemeStrParser {
             config.lines = lines
         }
 
-        // 3. listview enabled: false
+        // 3. listview enabled: false/true
         if let regex = try? NSRegularExpression(pattern: "listview\\s*\\{[^}]*enabled:\\s*false", options: .caseInsensitive),
            regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)) != nil {
             config.listviewEnabled = false
@@ -59,7 +60,7 @@ public enum ThemeStrParser {
             config.iconSize = size
         }
 
-        // 6. element-icon enabled: false
+        // 6. element-icon enabled: false/true
         if let regex = try? NSRegularExpression(pattern: "element-icon\\s*\\{[^}]*enabled:\\s*false", options: .caseInsensitive),
            regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)) != nil {
             config.iconEnabled = false
@@ -68,13 +69,21 @@ public enum ThemeStrParser {
             config.iconEnabled = true
         }
 
-        // 7. element-text enabled: false
+        // 7. element-text enabled: false/true
         if let regex = try? NSRegularExpression(pattern: "element-text\\s*\\{[^}]*enabled:\\s*false", options: .caseInsensitive),
            regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)) != nil {
             config.elementTextEnabled = false
         } else if let regex = try? NSRegularExpression(pattern: "element-text\\s*\\{[^}]*enabled:\\s*true", options: .caseInsensitive),
                   regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)) != nil {
             config.elementTextEnabled = true
+        }
+
+        // 7b. element-text font size: element-text { ... font: "Apple Color Emoji 26"; ... }
+        if let regex = try? NSRegularExpression(pattern: "element-text\\s*\\{[^}]*font:\\s*\"[^\"]*?(\\d+)\"", options: .caseInsensitive),
+           let match = regex.firstMatch(in: themeStr, options: [], range: NSRange(themeStr.startIndex..., in: themeStr)),
+           let range = Range(match.range(at: 1), in: themeStr),
+           let fontSize = Int(themeStr[range]) {
+            config.elementTextFontSize = fontSize
         }
 
         // 8. entry placeholder: placeholder:\s*"([^"]*)"

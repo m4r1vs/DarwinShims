@@ -25,8 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         // Pre-warm the borderless picker panel in memory for instant presentation (<15ms)
+        // and start native clipboard history monitoring
         Task { @MainActor in
             _ = SessionManager.shared
+            ClipboardManager.shared.startMonitoring()
         }
 
         // Start listening on UNIX domain socket /tmp/rofi-$UID.sock
@@ -34,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ClipboardManager.shared.stopMonitoring()
         DaemonServer.shared.stop()
     }
 }

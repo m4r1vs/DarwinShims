@@ -5,18 +5,23 @@ public final class AppDiscovery {
     public static let shared = AppDiscovery()
 
     private var cachedApps: [RofiItem]? = nil
-    private let searchPaths = [
-        "/Applications",
-        "/System/Applications",
-        "/System/Applications/Utilities",
-        NSHomeDirectory() + "/Applications",
-        "/Applications/Nix Apps"
+    private var cachedFingerprint: String? = nil
+    private let iconCache = NSCache<NSString, NSImage>()
+
+    private let searchRoots: [(path: String, maxDepth: Int)] = [
+        ("/Applications", 2),
+        ("/System/Applications", 2),
+        (NSHomeDirectory() + "/Applications", 2),
+        ("/Applications/Nix Apps", 2)
     ]
 
-    private init() {}
+    private init() {
+        iconCache.countLimit = 256
+    }
 
     public func discoverApplications(forceRefresh: Bool = false) -> [RofiItem] {
-        if !forceRefresh, let cached = cachedApps {
+        let fingerprint = computeDirectoryFingerprint()
+        if !forceRefresh, let cached = cachedApps, cachedFingerprint == fingerprint {
             return cached
         }
 
@@ -25,35 +30,37 @@ public final class AppDiscovery {
         var seenAppNames = Set<String>()
         let fileManager = FileManager.default
 
-        var currentId = 0
-        for basePath in searchPaths {
-            guard fileManager.fileExists(atPath: basePath) else { continue }
-            guard let contents = try? fileManager.contentsOfDirectory(atPath: basePath) else { continue }
-
-            for item in contents {
-                if item.hasSuffix(".app") {
-                    let fullPath = (basePath as NSString).appendingPathComponent(item)
-                    if seenBundlePaths.insert(fullPath).inserted {
-                        let name = extractAppName(bundlePath: fullPath, fileName: item)
-                        if seenAppNames.insert(name.lowercased()).inserted {
-                            let rofiItem = RofiItem(
-                                id: currentId,
-                                originalIndex: currentId,
-                                rawLine: name,
-                                isApplication: true,
-                                appBundlePath: fullPath
-                            )
-                            results.append(rofiItem)
-                            currentId += 1
-                        }
-                    }
-                }
-            }
+        for root in searchRoots {
+            guard fileManager.fileExists(atPath: root.path) else { continue }
+            scanDirectory(
+                root.path,
+                maxDepth: root.maxDepth,
+                currentDepth: 1,
+                fileManager: fileManager,
+                seenBundlePaths: &seenBundlePaths,
+                seenAppNames: &seenAppNames,
+                results: &results
+            )
         }
 
         results.sort { $0.displayText.localizedCaseInsensitiveCompare($1.displayText) == .orderedAscending }
-        cachedApps = results
-        return results
+        let reindexed = results.enumerated().map { idx, item in
+            item.withIndex(idx)
+        }
+
+        cachedApps = reindexed
+        cachedFingerprint = fingerprint
+        return reindexed
+    }
+
+    public func icon(forBundlePath bundlePath: String) -> NSImage {
+        let key = bundlePath as NSString
+        if let cached = iconCache.object(forKey: key) {
+            return cached
+        }
+        let img = NSWorkspace.shared.icon(forFile: bundlePath)
+        iconCache.setObject(img, forKey: key)
+        return img
     }
 
     public func launchApplication(bundlePath: String) {
@@ -65,6 +72,122 @@ public final class AppDiscovery {
                 print("Failed to launch application at \(bundlePath): \(error)")
             }
         }
+    }
+
+    private func scanDirectory(
+        _ dirPath: String,
+        maxDepth: Int,
+        currentDepth: Int,
+        fileManager: FileManager,
+        seenBundlePaths: inout Set<String>,
+        seenAppNames: inout Set<String>,
+        results: inout [RofiItem]
+    ) {
+        guard let contents = try? fileManager.contentsOfDirectory(atPath: dirPath) else { return }
+
+        for entry in contents {
+            if entry.hasPrefix(".") { continue }
+            let fullPath = (dirPath as NSString).appendingPathComponent(entry)
+
+            if entry.hasSuffix(".app") {
+                // Never descend into .app bundles
+                let resolvedPath = URL(fileURLWithPath: fullPath).resolvingSymlinksInPath().path
+                if seenBundlePaths.contains(fullPath) || seenBundlePaths.contains(resolvedPath) {
+                    continue
+                }
+                if isBackgroundOrAccessoryApp(bundlePath: fullPath) {
+                    continue
+                }
+
+                let name = extractAppName(bundlePath: fullPath, fileName: entry)
+                guard seenAppNames.insert(name.lowercased()).inserted else { continue }
+                seenBundlePaths.insert(fullPath)
+                seenBundlePaths.insert(resolvedPath)
+
+                let idx = results.count
+                let rofiItem = RofiItem(
+                    id: idx,
+                    originalIndex: idx,
+                    rawLine: name,
+                    isApplication: true,
+                    appBundlePath: fullPath
+                )
+                results.append(rofiItem)
+            } else if currentDepth < maxDepth {
+                var isDir: ObjCBool = false
+                if fileManager.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue {
+                    scanDirectory(
+                        fullPath,
+                        maxDepth: maxDepth,
+                        currentDepth: currentDepth + 1,
+                        fileManager: fileManager,
+                        seenBundlePaths: &seenBundlePaths,
+                        seenAppNames: &seenAppNames,
+                        results: &results
+                    )
+                }
+            }
+        }
+    }
+
+    private func computeDirectoryFingerprint() -> String {
+        let fileManager = FileManager.default
+        var parts: [String] = []
+
+        for root in searchRoots {
+            guard fileManager.fileExists(atPath: root.path) else {
+                parts.append("\(root.path):missing")
+                continue
+            }
+            let rootMtime = modificationTimestamp(forPath: root.path, fileManager: fileManager)
+            parts.append("\(root.path):\(rootMtime)")
+
+            if root.maxDepth > 1, let contents = try? fileManager.contentsOfDirectory(atPath: root.path) {
+                for entry in contents.sorted() where !entry.hasPrefix(".") && !entry.hasSuffix(".app") {
+                    let subPath = (root.path as NSString).appendingPathComponent(entry)
+                    var isDir: ObjCBool = false
+                    if fileManager.fileExists(atPath: subPath, isDirectory: &isDir), isDir.boolValue {
+                        let subMtime = modificationTimestamp(forPath: subPath, fileManager: fileManager)
+                        parts.append("\(subPath):\(subMtime)")
+                    }
+                }
+            }
+        }
+
+        return parts.joined(separator: "|")
+    }
+
+    private func modificationTimestamp(forPath path: String, fileManager: FileManager) -> TimeInterval {
+        guard let attrs = try? fileManager.attributesOfItem(atPath: path),
+              let date = attrs[.modificationDate] as? Date else {
+            return 0
+        }
+        return date.timeIntervalSince1970
+    }
+
+    private func isBackgroundOrAccessoryApp(bundlePath: String) -> Bool {
+        let infoPlistPath = (bundlePath as NSString).appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOfFile: infoPlistPath) else {
+            return false
+        }
+        if isTruthyPlistValue(dict["LSUIElement"]) || isTruthyPlistValue(dict["LSBackgroundOnly"]) {
+            return true
+        }
+        return false
+    }
+
+    private func isTruthyPlistValue(_ value: Any?) -> Bool {
+        if let boolVal = value as? Bool {
+            return boolVal
+        }
+        if let numVal = value as? NSNumber {
+            return numVal.boolValue
+        }
+        if let strVal = value as? String {
+            let normalized = strVal.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return normalized == "true" || normalized == "1" || normalized == "yes"
+        }
+        return false
     }
 
     private func extractAppName(bundlePath: String, fileName: String) -> String {

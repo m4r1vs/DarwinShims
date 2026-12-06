@@ -9,6 +9,7 @@ public final class PickerViewModel: ObservableObject {
         }
     }
     @Published public var prompt: String = "rofi"
+    @Published public var message: String? = nil
     @Published public var allItems: [RofiItem] = []
     @Published public var filteredItems: [RofiItem] = []
     @Published public var selectedIndex: Int = 0
@@ -24,6 +25,14 @@ public final class PickerViewModel: ObservableObject {
         themeConfig.columns > 1
     }
 
+    public var isEmojiGridMode: Bool {
+        columns >= 6 && (
+            !themeConfig.iconEnabled ||
+            (themeConfig.elementTextFontSize ?? 0) >= 20 ||
+            !themeConfig.elementTextEnabled
+        )
+    }
+
     public var panelSize: CGSize {
         if !themeConfig.listviewEnabled {
             // Compact input bar mode
@@ -32,8 +41,8 @@ public final class PickerViewModel: ObservableObject {
             if themeConfig.iconSize >= 100 {
                 // 3x4 Wallpaper Grid
                 return CGSize(width: 840, height: 580)
-            } else if columns >= 10 {
-                // 12x8 Emoji Grid
+            } else if isEmojiGridMode || columns >= 10 {
+                // Emoji Grid
                 return CGSize(width: 740, height: 500)
             } else {
                 return CGSize(width: 720, height: 460)
@@ -56,9 +65,12 @@ public final class PickerViewModel: ObservableObject {
     public var markupRows: Bool = false
 
     public var activeScriptPath: String? = nil
+    public var scriptData: String? = nil
     public var combiSearchScript: String? = nil
     public var isSSHMode: Bool = false
     public var isCombiMode: Bool = false
+    public var isDrunMode: Bool = false
+    public var isCliphistMode: Bool = false
 
     public init() {}
 
@@ -68,6 +80,7 @@ public final class PickerViewModel: ObservableObject {
         rawLines: [String] = []
     ) {
         self.prompt = prompt
+        self.message = nil
         self.searchText = ""
         self.isCaseInsensitive = true
         self.formatIndex = false
@@ -80,9 +93,12 @@ public final class PickerViewModel: ObservableObject {
         self.noCustom = false
         self.markupRows = false
         self.activeScriptPath = nil
+        self.scriptData = nil
         self.combiSearchScript = nil
         self.isSSHMode = false
         self.isCombiMode = false
+        self.isDrunMode = false
+        self.isCliphistMode = false
         self.multiSelectedIndices.removeAll()
         self.themeConfig = ThemeConfig()
 
@@ -101,6 +117,15 @@ public final class PickerViewModel: ObservableObject {
             let arg = args[i]
             if arg == "-p" && i + 1 < args.count {
                 p = args[i + 1]
+                i += 1
+            } else if arg == "-mesg" && i + 1 < args.count {
+                let msg = args[i + 1]
+                self.message = msg.isEmpty ? nil : msg
+                i += 1
+            } else if arg.hasPrefix("-kb-custom-") && i + 1 < args.count {
+                // Consume custom keybinding value cleanly
+                i += 1
+            } else if arg == "-drun-display-format" && i + 1 < args.count {
                 i += 1
             } else if arg == "-i" {
                 self.isCaseInsensitive = true
@@ -165,55 +190,149 @@ public final class PickerViewModel: ObservableObject {
             self.isSSHMode = true
         } else if showMode == "combi" {
             self.isCombiMode = true
+        } else if showMode == "drun" {
+            self.isDrunMode = true
+        } else if showMode == "cliphist" {
+            self.isCliphistMode = true
         }
 
         self.prompt = p
 
         var items: [RofiItem] = []
-        for (idx, line) in rawLines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .newlines)
-            if !trimmed.isEmpty || !line.isEmpty {
-                // Check for script directives if present
-                if line.hasPrefix("\0prompt\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        self.prompt = parts[1]
-                    }
-                    continue
-                }
-                if line.hasPrefix("\0no-custom\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        self.noCustom = (parts[1].lowercased() == "true")
-                    }
-                    continue
-                }
-                if line.hasPrefix("\0markup-rows\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        self.markupRows = (parts[1].lowercased() == "true")
-                    }
-                    continue
-                }
-
-                items.append(RofiItem(
-                    id: idx,
-                    originalIndex: idx,
-                    rawLine: line,
-                    displayColumns: self.displayColumns
-                ))
+        var itemIdx = 0
+        for raw in rawLines {
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            if line.isEmpty { continue }
+            if applyDirective(line: line) {
+                continue
             }
+            items.append(RofiItem(
+                id: itemIdx,
+                originalIndex: itemIdx,
+                rawLine: line,
+                displayColumns: self.displayColumns
+            ))
+            itemIdx += 1
         }
         self.allItems = items
         self.filterItems()
-        self.selectedIndex = 0
+        self.selectedIndex = firstSelectableIndex()
         self.isVisible = true
     }
 
-    public func setItems(_ items: [RofiItem]) {
+    @discardableResult
+    public func applyDirective(line: String) -> Bool {
+        guard line.hasPrefix("\0") else { return false }
+
+        if let val = ScriptRunner.extractDirectiveValue(from: line, name: "prompt") {
+            self.prompt = val
+        } else if let val = ScriptRunner.extractDirectiveValue(from: line, name: "no-custom") {
+            self.noCustom = (val.trimmingCharacters(in: .whitespaces).lowercased() == "true")
+        } else if let val = ScriptRunner.extractDirectiveValue(from: line, name: "markup-rows") {
+            self.markupRows = (val.trimmingCharacters(in: .whitespaces).lowercased() == "true")
+        } else if let val = ScriptRunner.extractDirectiveValue(from: line, name: "data") {
+            self.scriptData = val
+        } else if let val = ScriptRunner.extractDirectiveValue(from: line, name: "message") {
+            self.message = val.isEmpty ? nil : val
+        } else if let val = ScriptRunner.extractDirectiveValue(from: line, name: "theme") {
+            self.themeConfig = ThemeStrParser.parse(themeStr: val, existing: self.themeConfig)
+        }
+        return true
+    }
+
+    public func applyScriptResult(_ result: ScriptExecutionResult, clearSearch: Bool = false) {
+        if let pd = result.promptDirective {
+            self.prompt = pd
+        }
+        if let ncd = result.noCustomDirective {
+            self.noCustom = ncd
+        }
+        if let mrd = result.markupRowsDirective {
+            self.markupRows = mrd
+        }
+        if let dd = result.dataDirective {
+            self.scriptData = dd
+        }
+        if let md = result.messageDirective {
+            self.message = md.isEmpty ? nil : md
+        }
+        for td in result.themeDirectives {
+            self.themeConfig = ThemeStrParser.parse(themeStr: td, existing: self.themeConfig)
+        }
+
+        let keepSelection = result.keepSelectionDirective ?? false
+        let previousIndex = self.selectedIndex
+
+        self.allItems = result.items
+        if clearSearch {
+            self.searchText = ""
+        } else {
+            self.filterItems()
+        }
+
+        if keepSelection && !self.filteredItems.isEmpty {
+            let clamped = max(0, min(self.filteredItems.count - 1, previousIndex))
+            if !self.filteredItems[clamped].isNonSelectable {
+                self.selectedIndex = clamped
+            } else {
+                self.selectedIndex = nearestSelectableIndex(from: clamped, direction: 1)
+            }
+        } else {
+            self.selectedIndex = firstSelectableIndex()
+        }
+    }
+
+    public func setItems(_ items: [RofiItem], keepSelection: Bool = false) {
+        let previousIndex = self.selectedIndex
         self.allItems = items
         self.filterItems()
-        self.selectedIndex = 0
+        if keepSelection && !self.filteredItems.isEmpty {
+            let clamped = max(0, min(self.filteredItems.count - 1, previousIndex))
+            if !self.filteredItems[clamped].isNonSelectable {
+                self.selectedIndex = clamped
+            } else {
+                self.selectedIndex = nearestSelectableIndex(from: clamped, direction: 1)
+            }
+        } else {
+            self.selectedIndex = firstSelectableIndex()
+        }
+    }
+
+    public func firstSelectableIndex() -> Int {
+        if filteredItems.isEmpty {
+            return searchText.isEmpty ? 0 : -1
+        }
+        for (idx, item) in filteredItems.enumerated() {
+            if !item.isNonSelectable {
+                return idx
+            }
+        }
+        return -1
+    }
+
+    private func nearestSelectableIndex(from start: Int, direction: Int) -> Int {
+        guard !filteredItems.isEmpty else { return -1 }
+        let count = filteredItems.count
+        let clamped = max(0, min(count - 1, start))
+        if !filteredItems[clamped].isNonSelectable {
+            return clamped
+        }
+        let step = direction >= 0 ? 1 : -1
+        var idx = clamped + step
+        while idx >= 0 && idx < count {
+            if !filteredItems[idx].isNonSelectable {
+                return idx
+            }
+            idx += step
+        }
+        idx = clamped - step
+        while idx >= 0 && idx < count {
+            if !filteredItems[idx].isNonSelectable {
+                return idx
+            }
+            idx -= step
+        }
+        return -1
     }
 
     public func filterItems() {
@@ -221,27 +340,42 @@ public final class PickerViewModel: ObservableObject {
             filteredItems = allItems
         } else {
             let query = isCaseInsensitive ? searchText.lowercased() : searchText
-            filteredItems = allItems.filter { item in
-                let target = isCaseInsensitive ? item.displayText.lowercased() : item.displayText
-                if target.contains(query) {
-                    return true
-                }
-                if let meta = item.meta {
-                    let metaTarget = isCaseInsensitive ? meta.lowercased() : meta
-                    if metaTarget.contains(query) {
-                        return true
+            let queryTokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            var scored: [(tier: Int, order: Int, item: RofiItem)] = []
+            scored.reserveCapacity(allItems.count)
+
+            for (idx, item) in allItems.enumerated() {
+                let displayTarget = isCaseInsensitive ? item.displayText.lowercased() : item.displayText
+                let subtitleTarget = item.subtitle.map { isCaseInsensitive ? $0.lowercased() : $0 }
+                let metaTarget = item.meta.map { isCaseInsensitive ? $0.lowercased() : $0 }
+
+                if displayTarget.hasPrefix(query) {
+                    scored.append((0, idx, item))
+                } else if displayTarget.contains(query) {
+                    scored.append((1, idx, item))
+                } else if let sub = subtitleTarget, sub.contains(query) {
+                    scored.append((2, idx, item))
+                } else if let m = metaTarget, m.contains(query) {
+                    scored.append((3, idx, item))
+                } else if queryTokens.count > 1 {
+                    let combined = [displayTarget, subtitleTarget ?? "", metaTarget ?? ""].joined(separator: " ")
+                    if queryTokens.allSatisfy({ combined.contains($0) }) {
+                        scored.append((4, idx, item))
                     }
                 }
-                return false
             }
+
+            scored.sort { a, b in
+                if a.tier != b.tier { return a.tier < b.tier }
+                return a.order < b.order
+            }
+            filteredItems = scored.map(\.item)
         }
 
         if filteredItems.isEmpty {
             selectedIndex = searchText.isEmpty ? 0 : -1
-        } else if selectedIndex >= filteredItems.count {
-            selectedIndex = max(0, filteredItems.count - 1)
-        } else if selectedIndex < 0 {
-            selectedIndex = 0
+        } else if selectedIndex < 0 || selectedIndex >= filteredItems.count || filteredItems[selectedIndex].isNonSelectable {
+            selectedIndex = firstSelectableIndex()
         }
     }
 
@@ -250,37 +384,74 @@ public final class PickerViewModel: ObservableObject {
             return
         }
         let count = filteredItems.count
+        if !filteredItems.contains(where: { !$0.isNonSelectable }) {
+            selectedIndex = -1
+            return
+        }
+
         if selectedIndex < 0 {
-            selectedIndex = (delta > 0) ? 0 : count - 1
+            let start = (delta > 0) ? 0 : count - 1
+            selectedIndex = nearestSelectableIndex(from: start, direction: delta > 0 ? 1 : -1)
             return
         }
 
         if isGridMode {
             let cols = max(1, columns)
-            if delta > 0 {
-                let next = selectedIndex + cols
-                if next < count {
-                    selectedIndex = next
-                } else if wrap {
-                    selectedIndex = selectedIndex % cols
+            var candidate = selectedIndex
+            for _ in 0..<count {
+                if delta > 0 {
+                    let next = candidate + cols
+                    if next < count {
+                        candidate = next
+                    } else if wrap {
+                        candidate = candidate % cols
+                    } else {
+                        candidate = count - 1
+                    }
+                } else if delta < 0 {
+                    let prev = candidate - cols
+                    if prev >= 0 {
+                        candidate = prev
+                    } else if wrap {
+                        var bottom = candidate
+                        while bottom + cols < count { bottom += cols }
+                        candidate = bottom
+                    } else {
+                        candidate = 0
+                    }
                 } else {
-                    selectedIndex = count - 1
+                    break
                 }
-            } else if delta < 0 {
-                let prev = selectedIndex - cols
-                if prev >= 0 {
-                    selectedIndex = prev
-                } else if wrap {
-                    var bottom = selectedIndex
-                    while bottom + cols < count { bottom += cols }
-                    selectedIndex = bottom
+                if !filteredItems[candidate].isNonSelectable {
+                    selectedIndex = candidate
+                    return
                 }
             }
         } else {
-            if wrap {
-                selectedIndex = (selectedIndex + delta % count + count) % count
-            } else {
-                selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+            let step = delta >= 0 ? 1 : -1
+            var candidate = selectedIndex
+            var remaining = abs(delta)
+            if remaining == 0 { return }
+
+            // Move by delta, then skip any non-selectable rows
+            for _ in 0..<count {
+                if wrap {
+                    candidate = (candidate + step + count) % count
+                } else {
+                    let next = max(0, min(count - 1, candidate + step))
+                    if next == candidate { break }
+                    candidate = next
+                }
+                if !filteredItems[candidate].isNonSelectable {
+                    remaining -= 1
+                    if remaining <= 0 {
+                        selectedIndex = candidate
+                        return
+                    }
+                }
+            }
+            if !filteredItems[candidate].isNonSelectable {
+                selectedIndex = candidate
             }
         }
     }
@@ -291,10 +462,11 @@ public final class PickerViewModel: ObservableObject {
         }
         let count = filteredItems.count
         if selectedIndex < 0 {
-            selectedIndex = 0
+            selectedIndex = firstSelectableIndex()
             return
         }
-        selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+        let target = max(0, min(count - 1, selectedIndex + delta))
+        selectedIndex = nearestSelectableIndex(from: target, direction: delta >= 0 ? 1 : -1)
     }
 
     public func pageSelection(delta: Int) {
@@ -303,14 +475,16 @@ public final class PickerViewModel: ObservableObject {
         }
         let count = filteredItems.count
         if selectedIndex < 0 {
-            selectedIndex = 0
+            selectedIndex = firstSelectableIndex()
             return
         }
-        selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+        let target = max(0, min(count - 1, selectedIndex + delta))
+        selectedIndex = nearestSelectableIndex(from: target, direction: delta >= 0 ? 1 : -1)
     }
 
     public func toggleMultiSelect(index: Int) {
         guard index >= 0 && index < allItems.count else { return }
+        if allItems[index].isNonSelectable { return }
         if multiSelectedIndices.contains(index) {
             multiSelectedIndices.remove(index)
         } else {
@@ -338,6 +512,9 @@ public final class PickerViewModel: ObservableObject {
         // 2. Standard selected item
         if selectedIndex >= 0 && selectedIndex < filteredItems.count {
             let item = filteredItems[selectedIndex]
+            if item.isNonSelectable {
+                return ""
+            }
             if formatIndex {
                 return "\(item.originalIndex)\n"
             } else if displayColumns != nil {

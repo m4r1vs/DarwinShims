@@ -16,6 +16,10 @@ public final class SessionManager {
     public private(set) var sessionEnv: [String: String] = [:]
     public private(set) var sessionCwd: String = ""
 
+    private var stdinLineBuffer: String = ""
+    private var nextStdinItemIndex: Int = 0
+    private var isRunningScript: Bool = false
+
     private init() {
         setupPanel()
         setupKeyMonitor()
@@ -61,7 +65,8 @@ public final class SessionManager {
         args: [String],
         env: [String: String],
         cwd: String,
-        stdinText: String
+        stdinText: String,
+        stdinEOF: Bool = true
     ) {
         if let front = NSWorkspace.shared.frontmostApplication,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
@@ -83,56 +88,86 @@ public final class SessionManager {
         self.sessionArgs = args
         self.sessionEnv = env
         self.sessionCwd = cwd
+        self.stdinLineBuffer = ""
+        self.nextStdinItemIndex = 0
+        self.isRunningScript = false
 
         let rawLines: [String]
         if !stdinText.isEmpty {
-            rawLines = stdinText.components(separatedBy: "\n")
+            if stdinEOF {
+                rawLines = stdinText.components(separatedBy: "\n")
+            } else if let lastNL = stdinText.lastIndex(of: "\n") {
+                let complete = String(stdinText[..<lastNL])
+                rawLines = complete.components(separatedBy: "\n")
+                self.stdinLineBuffer = String(stdinText[stdinText.index(after: lastNL)...])
+            } else {
+                rawLines = []
+                self.stdinLineBuffer = stdinText
+            }
         } else {
             rawLines = []
         }
 
         viewModel.configure(prompt: "rofi", args: args, rawLines: rawLines)
+        self.nextStdinItemIndex = viewModel.allItems.count
 
         // Mode dispatching
         if viewModel.isSSHMode {
             let hosts = SSHManager.shared.loadHosts()
             viewModel.setItems(hosts)
-        } else if viewModel.isCombiMode && viewModel.activeScriptPath == nil {
+            presentPanel()
+        } else if viewModel.isCliphistMode {
+            let clipItems = ClipboardManager.shared.toRofiItems()
+            viewModel.setItems(clipItems)
+            presentPanel()
+        } else if (viewModel.isCombiMode || viewModel.isDrunMode) && viewModel.activeScriptPath == nil {
             let apps = AppDiscovery.shared.discoverApplications()
-            viewModel.setItems(apps)
-        } else if let script = viewModel.activeScriptPath {
-            let initial = ScriptRunner.run(
-                scriptPath: script,
-                argument: nil,
-                rofiInfo: nil,
-                clientEnv: env,
-                cwd: cwd
+            let scripts = ScriptEntryDiscovery.shared.discoverEntries(
+                pathOverride: env["ROFI_DARWIN_ENTRIES_PATH"]
             )
-            if initial.exitCode != 0 {
-                sendResponse([
-                    "type": "session_result",
-                    "status": "cancelled",
-                    "exit_code": initial.exitCode,
-                    "stdout": "",
-                    "stderr": initial.stderr
-                ], to: clientFd)
-                dismissPanel()
-                return
+            var merged = apps + scripts
+            merged.sort { $0.displayText.localizedCaseInsensitiveCompare($1.displayText) == .orderedAscending }
+            let reindexed = merged.enumerated().map { idx, item in
+                item.withIndex(idx)
             }
-            if let pd = initial.promptDirective {
-                viewModel.prompt = pd
+            viewModel.setItems(reindexed)
+            presentPanel()
+        } else if let script = viewModel.activeScriptPath {
+            self.isRunningScript = true
+            Task { @MainActor [weak self] in
+                let initial = await ScriptRunner.runAsync(
+                    scriptPath: script,
+                    argument: nil,
+                    rofiRetv: 0,
+                    rofiInfo: nil,
+                    rofiData: nil,
+                    clientEnv: env,
+                    cwd: cwd
+                )
+                guard let self = self, self.activeClientFd == clientFd else { return }
+                self.isRunningScript = false
+
+                if initial.exitCode != 0 {
+                    self.sendResponse([
+                        "type": "session_result",
+                        "status": "cancelled",
+                        "exit_code": initial.exitCode,
+                        "stdout": "",
+                        "stderr": initial.stderr
+                    ], to: clientFd)
+                    self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
+                    return
+                }
+                self.viewModel.applyScriptResult(initial, clearSearch: false)
+                self.presentPanel()
             }
-            if let ncd = initial.noCustomDirective {
-                viewModel.noCustom = ncd
-            }
-            if let mrd = initial.markupRowsDirective {
-                viewModel.markupRows = mrd
-            }
-            viewModel.setItems(initial.items)
+        } else {
+            presentPanel()
         }
+    }
 
+    private func presentPanel() {
         updatePanelGeometry()
-
         panel.orderFrontRegardless()
         panel.makeKey()
         NSApp.activate(ignoringOtherApps: true)
@@ -140,44 +175,53 @@ public final class SessionManager {
     }
 
     public func appendStdin(clientFd: Int32, chunk: String) {
+        guard activeClientFd == clientFd, !chunk.isEmpty else { return }
+        stdinLineBuffer += chunk
+
+        guard let lastNL = stdinLineBuffer.lastIndex(of: "\n") else {
+            return
+        }
+
+        let completePart = String(stdinLineBuffer[..<lastNL])
+        stdinLineBuffer = String(stdinLineBuffer[stdinLineBuffer.index(after: lastNL)...])
+        appendParsedStdinLines(completePart.components(separatedBy: "\n"))
+    }
+
+    public func finishStdin(clientFd: Int32) {
         guard activeClientFd == clientFd else { return }
-        let newLines = chunk.components(separatedBy: "\n")
+        guard !stdinLineBuffer.isEmpty else { return }
+        let trailing = stdinLineBuffer
+        stdinLineBuffer = ""
+        appendParsedStdinLines(trailing.components(separatedBy: "\n"))
+    }
+
+    private func appendParsedStdinLines(_ lines: [String]) {
         var currentItems = viewModel.allItems
-        let startIdx = currentItems.count
-        for (i, line) in newLines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .newlines)
-            if !trimmed.isEmpty || !line.isEmpty {
-                if line.hasPrefix("\0prompt\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        viewModel.prompt = parts[1]
-                    }
-                    continue
+        var didChangeTheme = false
+        for raw in lines {
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            if line.isEmpty { continue }
+            if line.hasPrefix("\0") {
+                if line.hasPrefix("\0theme\u{1F}") {
+                    didChangeTheme = true
                 }
-                if line.hasPrefix("\0no-custom\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        viewModel.noCustom = (parts[1].lowercased() == "true")
-                    }
-                    continue
-                }
-                if line.hasPrefix("\0markup-rows\u{1F}") {
-                    let parts = line.components(separatedBy: "\u{1F}")
-                    if parts.count >= 2 {
-                        viewModel.markupRows = (parts[1].lowercased() == "true")
-                    }
-                    continue
-                }
-                currentItems.append(RofiItem(
-                    id: startIdx + i,
-                    originalIndex: startIdx + i,
-                    rawLine: line,
-                    displayColumns: viewModel.displayColumns
-                ))
+                viewModel.applyDirective(line: line)
+                continue
             }
+            let idx = nextStdinItemIndex
+            currentItems.append(RofiItem(
+                id: idx,
+                originalIndex: idx,
+                rawLine: line,
+                displayColumns: viewModel.displayColumns
+            ))
+            nextStdinItemIndex += 1
         }
         viewModel.allItems = currentItems
         viewModel.filterItems()
+        if didChangeTheme {
+            updatePanelGeometry()
+        }
     }
 
     private func updatePanelGeometry() {
@@ -202,8 +246,53 @@ public final class SessionManager {
             dismissPanel()
             return
         }
+        guard !isRunningScript else { return }
 
-        // 1. Multi-Select output
+        let hasSelected = (viewModel.selectedIndex >= 0 && viewModel.selectedIndex < viewModel.filteredItems.count)
+
+        // 0. Native Clipboard History Mode (supports single and multi-select)
+        if viewModel.isCliphistMode {
+            var idsToRestore: [String] = []
+            if viewModel.multiSelect && !viewModel.multiSelectedIndices.isEmpty {
+                for idx in viewModel.multiSelectedIndices.sorted() {
+                    if idx >= 0 && idx < viewModel.allItems.count,
+                       let cid = viewModel.allItems[idx].clipboardEntryId {
+                        idsToRestore.append(cid)
+                    }
+                }
+            } else if hasSelected {
+                let item = viewModel.filteredItems[viewModel.selectedIndex]
+                if let cid = item.clipboardEntryId {
+                    idsToRestore.append(cid)
+                }
+            }
+
+            if !idsToRestore.isEmpty {
+                let restored = ClipboardManager.shared.restoreEntries(ids: idsToRestore) ?? ""
+                sendResponse([
+                    "type": "session_result",
+                    "status": "completed",
+                    "exit_code": 0,
+                    "stdout": restored.isEmpty ? "" : "\(restored)\n",
+                    "stderr": ""
+                ], to: clientFd)
+                dismissPanel(restoreFocus: true)
+                PasteHelper.pasteIntoFrontmostApp()
+                return
+            }
+
+            sendResponse([
+                "type": "session_result",
+                "status": "cancelled",
+                "exit_code": 1,
+                "stdout": "",
+                "stderr": ""
+            ], to: clientFd)
+            dismissPanel(restoreFocus: true)
+            return
+        }
+
+        // 1. Multi-Select output (non-cliphist)
         if viewModel.multiSelect && !viewModel.multiSelectedIndices.isEmpty {
             let output = viewModel.selectedOutput()
             sendResponse([
@@ -217,58 +306,71 @@ public final class SessionManager {
             return
         }
 
-        let hasSelected = (viewModel.selectedIndex >= 0 && viewModel.selectedIndex < viewModel.filteredItems.count)
+        // Ignore accept on non-selectable rows
+        if hasSelected && viewModel.filteredItems[viewModel.selectedIndex].isNonSelectable {
+            return
+        }
 
         // 2. Script Mode Execution Loop
         if let script = viewModel.activeScriptPath {
             let rawTarget: String
             let info: String?
+            let retv: Int
             if hasSelected {
                 let item = viewModel.filteredItems[viewModel.selectedIndex]
                 rawTarget = item.rawText
                 info = item.info
+                retv = 1
             } else if !viewModel.searchText.isEmpty {
+                if viewModel.noCustom {
+                    return
+                }
                 rawTarget = viewModel.searchText
                 info = nil
+                retv = 2
             } else {
                 rawTarget = ""
                 info = nil
+                retv = 1
             }
 
             if !rawTarget.isEmpty {
-                let result = ScriptRunner.run(
-                    scriptPath: script,
-                    argument: rawTarget,
-                    rofiInfo: info,
-                    clientEnv: sessionEnv,
-                    cwd: sessionCwd
-                )
-                if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    // In-place row update!
-                    if let pd = result.promptDirective {
-                        viewModel.prompt = pd
+                let currentData = viewModel.scriptData
+                let env = sessionEnv
+                let cwd = sessionCwd
+                isRunningScript = true
+
+                Task { @MainActor [weak self] in
+                    let result = await ScriptRunner.runAsync(
+                        scriptPath: script,
+                        argument: rawTarget,
+                        rofiRetv: retv,
+                        rofiInfo: info,
+                        rofiData: currentData,
+                        clientEnv: env,
+                        cwd: cwd
+                    )
+                    guard let self = self, self.activeClientFd == clientFd else { return }
+                    self.isRunningScript = false
+
+                    if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        // In-place row update!
+                        self.viewModel.applyScriptResult(result, clearSearch: true)
+                        self.updatePanelGeometry()
+                    } else {
+                        // Script completed action (empty stdout):
+                        // Do not fight apps just opened via /usr/bin/open
+                        self.sendResponse([
+                            "type": "session_result",
+                            "status": result.exitCode == 0 ? "completed" : "cancelled",
+                            "exit_code": result.exitCode,
+                            "stdout": "",
+                            "stderr": result.stderr
+                        ], to: clientFd)
+                        self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
                     }
-                    if let ncd = result.noCustomDirective {
-                        viewModel.noCustom = ncd
-                    }
-                    if let mrd = result.markupRowsDirective {
-                        viewModel.markupRows = mrd
-                    }
-                    viewModel.setItems(result.items)
-                    viewModel.searchText = ""
-                    return
-                } else {
-                    // Script completed action (empty stdout)
-                    sendResponse([
-                        "type": "session_result",
-                        "status": result.exitCode == 0 ? "completed" : "cancelled",
-                        "exit_code": result.exitCode,
-                        "stdout": "",
-                        "stderr": result.stderr
-                    ], to: clientFd)
-                    dismissPanel()
-                    return
                 }
+                return
             } else {
                 sendResponse([
                     "type": "session_result",
@@ -282,8 +384,8 @@ public final class SessionManager {
             }
         }
 
-        // 3. Combi Mode with Application Launch or Search Script Fallback
-        if viewModel.isCombiMode {
+        // 3. Combi / DRUN Mode with Application Launch, Script Entry Launch, or Search Script Fallback
+        if viewModel.isCombiMode || viewModel.isDrunMode {
             if hasSelected {
                 let item = viewModel.filteredItems[viewModel.selectedIndex]
                 if item.isApplication, let appPath = item.appBundlePath {
@@ -298,24 +400,50 @@ public final class SessionManager {
                     dismissPanel(restoreFocus: false)
                     return
                 }
-            }
-            if !viewModel.searchText.isEmpty {
-                if let searchScript = viewModel.combiSearchScript {
-                    _ = ScriptRunner.run(
-                        scriptPath: searchScript,
-                        argument: viewModel.searchText,
-                        rofiInfo: nil,
-                        clientEnv: sessionEnv,
-                        cwd: sessionCwd
-                    )
+                if item.isScriptEntry, let exec = item.scriptExec {
+                    let env = sessionEnv
+                    let cwd = sessionCwd
+                    let label = item.displayText
+                    // Send result and dismiss BEFORE spawning so child rofi sessions never race closing combi
                     sendResponse([
                         "type": "session_result",
                         "status": "completed",
                         "exit_code": 0,
-                        "stdout": "\(viewModel.searchText)\n",
+                        "stdout": "\(label)\n",
                         "stderr": ""
                     ], to: clientFd)
-                    dismissPanel()
+                    dismissPanel(restoreFocus: false)
+                    ScriptEntryDiscovery.shared.launchEntry(exec: exec, env: env, cwd: cwd)
+                    return
+                }
+            }
+            if !viewModel.searchText.isEmpty {
+                if let searchScript = viewModel.combiSearchScript {
+                    let query = viewModel.searchText
+                    let env = sessionEnv
+                    let cwd = sessionCwd
+                    isRunningScript = true
+                    Task { @MainActor [weak self] in
+                        _ = await ScriptRunner.runAsync(
+                            scriptPath: searchScript,
+                            argument: query,
+                            rofiRetv: 2,
+                            rofiInfo: nil,
+                            rofiData: nil,
+                            clientEnv: env,
+                            cwd: cwd
+                        )
+                        guard let self = self, self.activeClientFd == clientFd else { return }
+                        self.isRunningScript = false
+                        self.sendResponse([
+                            "type": "session_result",
+                            "status": "completed",
+                            "exit_code": 0,
+                            "stdout": "\(query)\n",
+                            "stderr": ""
+                        ], to: clientFd)
+                        self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
+                    }
                     return
                 }
                 if !viewModel.noCustom {
@@ -409,15 +537,23 @@ public final class SessionManager {
         dismissPanel()
     }
 
-    private func dismissPanel(restoreFocus: Bool = true) {
+    private func dismissPanel(restoreFocus: Bool = true, hideIfFrontmost: Bool = false) {
         panel.orderOut(nil)
         viewModel.isVisible = false
         activeClientFd = nil
+        stdinLineBuffer = ""
+        nextStdinItemIndex = 0
+        isRunningScript = false
 
         if restoreFocus {
             if let app = previousApp, !app.isTerminated, app.activate() {
                 // Restored focus to previous application
             } else {
+                NSApp.hide(nil)
+            }
+        } else if hideIfFrontmost {
+            if let front = NSWorkspace.shared.frontmostApplication,
+               front.processIdentifier == ProcessInfo.processInfo.processIdentifier {
                 NSApp.hide(nil)
             }
         }
@@ -561,8 +697,14 @@ public final class SessionManager {
         if viewModel.themeConfig.iconSize != 24 {
             layoutConfig["icon_size"] = viewModel.themeConfig.iconSize
         }
+        if !viewModel.themeConfig.iconEnabled {
+            layoutConfig["icon_enabled"] = false
+        }
         if !viewModel.themeConfig.elementTextEnabled {
             layoutConfig["element_text_enabled"] = false
+        }
+        if let fs = viewModel.themeConfig.elementTextFontSize {
+            layoutConfig["element_text_font_size"] = fs
         }
         if let ph = viewModel.themeConfig.placeholder {
             layoutConfig["placeholder"] = ph
@@ -614,6 +756,8 @@ public final class SessionManager {
             "visible": open,
             "is_open": open,
             "prompt": viewModel.prompt,
+            "message": viewModel.message ?? "",
+            "script_data": viewModel.scriptData ?? "",
             "row_count": viewModel.filteredItems.count,
             "items_count": viewModel.allItems.count,
             "filtered_count": viewModel.filteredItems.count,
@@ -672,7 +816,7 @@ public final class SessionManager {
     }
 
     public func selectIndex(_ index: Int) -> [String: Any] {
-        if index >= 0 && index < viewModel.filteredItems.count {
+        if index >= 0 && index < viewModel.filteredItems.count && !viewModel.filteredItems[index].isNonSelectable {
             viewModel.selectedIndex = index
         }
         return [

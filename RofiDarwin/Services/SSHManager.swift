@@ -66,21 +66,71 @@ public final class SSHManager {
     }
 
     public func launchSSH(host: String, env: [String: String]) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = ["ghostty", "-e", "ssh", host]
         var processEnv = ProcessInfo.processInfo.environment
         for (k, v) in env {
             processEnv[k] = v
         }
-        p.environment = processEnv
-        do {
-            try p.run()
-        } catch {
-            let fallback = Process()
-            fallback.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            fallback.arguments = ["-a", "Ghostty", "--args", "-e", "ssh", host]
-            try? fallback.run()
+
+        let user = processEnv["USER"] ?? NSUserName()
+        let extraPathDirs = [
+            "/etc/profiles/per-user/\(user)/bin",
+            "/run/current-system/sw/bin",
+            "/nix/var/nix/profiles/default/bin",
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin"
+        ]
+        var pathParts = (processEnv["PATH"] ?? "").split(separator: ":").map(String.init)
+        for dir in extraPathDirs where !pathParts.contains(dir) {
+            pathParts.append(dir)
         }
+        processEnv["PATH"] = pathParts.joined(separator: ":")
+
+        let ghosttyPath = resolveGhosttyPath(pathParts: pathParts, user: user)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            if let binPath = ghosttyPath {
+                p.executableURL = URL(fileURLWithPath: binPath)
+                p.arguments = ["-e", "ssh", host]
+            } else {
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                p.arguments = ["-a", "Ghostty", "--args", "-e", "ssh", host]
+            }
+            p.environment = processEnv
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do {
+                try p.run()
+            } catch {
+                let fallback = Process()
+                fallback.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                fallback.arguments = ["-a", "Ghostty", "--args", "-e", "ssh", host]
+                fallback.standardInput = FileHandle.nullDevice
+                fallback.standardOutput = FileHandle.nullDevice
+                fallback.standardError = FileHandle.nullDevice
+                try? fallback.run()
+            }
+        }
+    }
+
+    private func resolveGhosttyPath(pathParts: [String], user: String) -> String? {
+        let fileManager = FileManager.default
+        var candidates: [String] = []
+        for dir in pathParts where !dir.isEmpty {
+            candidates.append((dir as NSString).appendingPathComponent("ghostty"))
+        }
+        candidates.append("/etc/profiles/per-user/\(user)/bin/ghostty")
+        candidates.append(NSHomeDirectory() + "/Applications/Home Manager Apps/Ghostty.app/Contents/MacOS/ghostty")
+        candidates.append("/Applications/Ghostty.app/Contents/MacOS/ghostty")
+
+        for candidate in candidates {
+            if fileManager.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
     }
 }
