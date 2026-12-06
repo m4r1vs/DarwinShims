@@ -15,6 +15,8 @@ public final class PickerViewModel: ObservableObject {
     @Published public var selectedIndex: Int = 0
     @Published public var multiSelectedIndices: Set<Int> = []
     @Published public var isVisible: Bool = false
+    @Published public var animationsEnabled: Bool = false
+    @Published public var focusTrigger: Int = 0
     @Published public var themeConfig: ThemeConfig = ThemeConfig()
 
     public var columns: Int {
@@ -23,6 +25,11 @@ public final class PickerViewModel: ObservableObject {
 
     public var isGridMode: Bool {
         themeConfig.columns > 1
+    }
+
+    /// In `combi` mode (`rofi-search` / lcmd-d), keep results hidden until the first keystroke.
+    public var hidesResultsWhenEmpty: Bool {
+        isCombiMode
     }
 
     public var isEmojiGridMode: Bool {
@@ -81,6 +88,9 @@ public final class PickerViewModel: ObservableObject {
     ) {
         self.prompt = prompt
         self.message = nil
+        if !self.isVisible {
+            self.animationsEnabled = false
+        }
         self.searchText = ""
         self.isCaseInsensitive = true
         self.formatIndex = false
@@ -220,6 +230,22 @@ public final class PickerViewModel: ObservableObject {
         self.isVisible = true
     }
 
+    public func resetForDismiss() {
+        self.animationsEnabled = false
+        self.isVisible = false
+        self.searchText = ""
+        self.message = nil
+        self.allItems = []
+        self.filteredItems = []
+        self.selectedIndex = -1
+        self.multiSelectedIndices.removeAll()
+        self.themeConfig = ThemeConfig()
+        self.isCombiMode = false
+        self.isDrunMode = false
+        self.isSSHMode = false
+        self.isCliphistMode = false
+    }
+
     @discardableResult
     public func applyDirective(line: String) -> Bool {
         guard line.hasPrefix("\0") else { return false }
@@ -300,7 +326,7 @@ public final class PickerViewModel: ObservableObject {
 
     public func firstSelectableIndex() -> Int {
         if filteredItems.isEmpty {
-            return searchText.isEmpty ? 0 : -1
+            return (searchText.isEmpty && !hidesResultsWhenEmpty) ? 0 : -1
         }
         for (idx, item) in filteredItems.enumerated() {
             if !item.isNonSelectable {
@@ -337,6 +363,11 @@ public final class PickerViewModel: ObservableObject {
 
     public func filterItems() {
         if searchText.isEmpty {
+            if hidesResultsWhenEmpty {
+                filteredItems = []
+                selectedIndex = -1
+                return
+            }
             filteredItems = allItems
         } else {
             let query = isCaseInsensitive ? searchText.lowercased() : searchText

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 
 @MainActor
 public final class SessionManager {
@@ -167,11 +168,66 @@ public final class SessionManager {
     }
 
     private func presentPanel() {
-        updatePanelGeometry()
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        NSApp.activate(ignoringOtherApps: true)
-        viewModel.isVisible = true
+        let wasVisible = panel.isVisible
+
+        if wasVisible {
+            // Hot-switching from an already-open picker (e.g. lcmd-d -> lcmd-m):
+            // keep animations enabled and smoothly morph both NSPanel and SwiftUI glass card.
+            viewModel.animationsEnabled = true
+            updatePanelGeometry(animated: true)
+            NSApp.activate(ignoringOtherApps: true)
+            panel.orderFrontRegardless()
+            panel.makeKeyAndOrderFront(nil)
+            viewModel.isVisible = true
+            viewModel.focusTrigger &+= 1
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.viewModel.isVisible else { return }
+                self.focusFirstTextField()
+            }
+        } else {
+            // Fresh open from hidden state: snap layout cleanly before showing
+            // so there is zero stale content flash or unintended closing animation.
+            viewModel.animationsEnabled = false
+            updatePanelGeometry(animated: false)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            CATransaction.commit()
+
+            NSApp.activate(ignoringOtherApps: true)
+            panel.orderFrontRegardless()
+            panel.makeKeyAndOrderFront(nil)
+            viewModel.isVisible = true
+            viewModel.focusTrigger &+= 1
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.viewModel.isVisible else { return }
+                self.focusFirstTextField()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self = self, self.viewModel.isVisible else { return }
+                self.viewModel.animationsEnabled = true
+            }
+        }
+    }
+
+    private func focusFirstTextField() {
+        guard let root = panel.contentView else { return }
+        if let tf = findTextField(in: root) {
+            panel.makeFirstResponder(tf)
+        }
+    }
+
+    private func findTextField(in view: NSView) -> NSTextField? {
+        if let tf = view as? NSTextField, tf.isEditable {
+            return tf
+        }
+        for sub in view.subviews {
+            if let found = findTextField(in: sub) {
+                return found
+            }
+        }
+        return nil
     }
 
     public func appendStdin(clientFd: Int32, chunk: String) {
@@ -224,20 +280,36 @@ public final class SessionManager {
         }
     }
 
-    private func updatePanelGeometry() {
+    private func updatePanelGeometry(animated: Bool = false) {
         let size = viewModel.panelSize
-        panel.setContentSize(size)
 
         let mouseLoc = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first { NSMouseInRect(mouseLoc, $0.frame, false) }
             ?? NSScreen.main
             ?? NSScreen.screens.first
 
+        let targetFrame: NSRect
         if let screen = targetScreen {
             let screenRect = screen.visibleFrame
             let x = screenRect.origin.x + (screenRect.width - size.width) / 2.0
             let y = screenRect.origin.y + (screenRect.height - size.height) * 0.65
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
+            targetFrame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        } else {
+            targetFrame = NSRect(origin: panel.frame.origin, size: size)
+        }
+
+        if animated {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.28
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                panel.animator().setFrame(targetFrame, display: true)
+            }, completionHandler: { [weak self] in
+                Task { @MainActor in
+                    self?.panel.invalidateShadow()
+                }
+            })
+        } else {
+            panel.setFrame(targetFrame, display: true)
         }
     }
 
@@ -539,11 +611,18 @@ public final class SessionManager {
 
     private func dismissPanel(restoreFocus: Bool = true, hideIfFrontmost: Bool = false) {
         panel.orderOut(nil)
-        viewModel.isVisible = false
         activeClientFd = nil
         stdinLineBuffer = ""
         nextStdinItemIndex = 0
         isRunningScript = false
+
+        // Wipe previous session's view state (emojis / expanded results) while hidden
+        // so the next invocation starts completely fresh on frame 0 with no stale flash.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        viewModel.resetForDismiss()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        CATransaction.commit()
 
         if restoreFocus {
             if let app = previousApp, !app.isTerminated, app.activate() {

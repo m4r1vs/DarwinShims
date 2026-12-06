@@ -354,6 +354,59 @@ elif retv == 2 and data == "room:office" and arg == "45%":
         send_test_ipc(self.sock_path, "cancel")
         p.wait(timeout=3.0)
 
+    def test_6_combi_hides_results_until_first_keystroke(self):
+        """Combi mode (rofi-search) hides results when empty and reveals them on first keystroke."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            entries_path = Path(tmpdir) / "entries.json"
+            entries_path.write_text(
+                json.dumps(
+                    {
+                        "entries": [
+                            {
+                                "id": "toggle-netbird",
+                                "name": "Toggle Netbird",
+                                "subtitle": "Work VPN",
+                                "keywords": ["vpn"],
+                                "icon": "network",
+                                "exec": ["/usr/bin/true"],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            env = dict(os.environ)
+            env["ROFI_DARWIN_ENTRIES_PATH"] = str(entries_path)
+
+            p = subprocess.Popen(
+                [str(self.rofi_bin), "-combi-modi", "search:/usr/bin/true,drun", "-show", "combi"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            )
+            self.procs.append(p)
+
+            st = self.wait_for_open(min_items=1, timeout=3.0)
+            self.assertGreater(st.get("items_count", 0), 0, "allItems should still be discovered")
+            self.assertEqual(st.get("filtered_count"), 0, "combi mode must hide results when query is empty")
+            self.assertEqual(st.get("selected_index"), -1)
+
+            # First keystroke reveals results
+            send_test_ipc(self.sock_path, "type_text", text="netbird")
+            st = send_test_ipc(self.sock_path, "get_state")
+            self.assertGreaterEqual(st.get("filtered_count", 0), 1)
+            self.assertEqual(st.get("selected_text"), "Toggle Netbird")
+
+            # Clearing query hides results again
+            send_test_ipc(self.sock_path, "type_text", text="")
+            st = send_test_ipc(self.sock_path, "get_state")
+            self.assertEqual(st.get("filtered_count"), 0)
+            self.assertEqual(st.get("selected_index"), -1)
+
+            send_test_ipc(self.sock_path, "cancel")
+            p.wait(timeout=3.0)
+
         # Open cliphist mode cleanly
         p2 = subprocess.Popen(
             [str(self.rofi_bin), "-show", "cliphist", "-multi-select", "-i"],

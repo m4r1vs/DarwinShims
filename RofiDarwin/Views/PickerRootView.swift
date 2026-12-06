@@ -12,9 +12,34 @@ public struct PickerRootView: View {
         self.viewModel = viewModel
     }
 
+    private var glassTint: Color {
+        colorScheme == .dark
+            ? Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.75)
+            : Color.white.opacity(0.7)
+    }
+
+    private var glassBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.1)
+    }
+
+    private var isCollapsedPill: Bool {
+        viewModel.hidesResultsWhenEmpty && viewModel.searchText.isEmpty
+    }
+
+    private var currentPanelHeight: CGFloat {
+        if !viewModel.themeConfig.listviewEnabled || isCollapsedPill {
+            return 56
+        }
+        return viewModel.panelSize.height
+    }
+
+    private var animatedCardSize: CGSize {
+        CGSize(width: viewModel.panelSize.width, height: currentPanelHeight)
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
-            // Search / Input Bar
+            // Search / Input Bar (56pt tall -> exact pill when cornerRadius = 28)
             HStack(spacing: 12) {
                 Text(viewModel.prompt)
                     .font(.reformaNegra(size: 14))
@@ -49,11 +74,11 @@ public struct PickerRootView: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .frame(height: 56)
             .background(colorScheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.02))
 
             // Optional Message Banner (from -mesg or \0message\x1f)
-            if let message = viewModel.message, !message.isEmpty {
+            if let message = viewModel.message, !message.isEmpty, !isCollapsedPill {
                 Divider()
                     .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
 
@@ -69,8 +94,8 @@ public struct PickerRootView: View {
                 .background(colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.03))
             }
 
-            // Only render listview if listview.enabled is true
-            if viewModel.themeConfig.listviewEnabled {
+            // Results listview (hidden while collapsed into search pill in combi mode)
+            if viewModel.themeConfig.listviewEnabled && !isCollapsedPill {
                 Divider()
                     .background(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08))
 
@@ -79,12 +104,18 @@ public struct PickerRootView: View {
                         if viewModel.filteredItems.isEmpty {
                             VStack(spacing: 8) {
                                 Spacer().frame(height: 50)
-                                Image(systemName: "magnifyingglass")
+                                Image(systemName: viewModel.combiSearchScript != nil ? "globe" : "magnifyingglass")
                                     .font(.system(size: 28))
                                     .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
-                                Text("No matching results")
-                                    .font(.reformaBlanca(size: 13))
-                                    .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.4) : Color.black.opacity(0.4))
+                                Text(
+                                    viewModel.combiSearchScript != nil
+                                        ? "Press Return to search web for \"\(viewModel.searchText)\""
+                                        : "No matching results"
+                                )
+                                .font(.reformaBlanca(size: 13))
+                                .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.45) : Color.black.opacity(0.45))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
                                 Spacer()
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,6 +135,7 @@ public struct PickerRootView: View {
                         }
                     }
                 }
+                .transition(.opacity)
 
                 // Compact footer bar for Emoji Grid showing currently selected emoji's description
                 if viewModel.isEmojiGridMode, !viewModel.filteredItems.isEmpty {
@@ -131,24 +163,45 @@ public struct PickerRootView: View {
                 }
             }
         }
-        .frame(width: viewModel.panelSize.width, height: viewModel.panelSize.height, alignment: .top)
+        .frame(maxWidth: .infinity)
+        .frame(height: currentPanelHeight, alignment: .top)
         .glassEffect(
-            .clear.tint(colorScheme == .dark ? Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.75) : Color.white.opacity(0.7)),
+            .clear.tint(glassTint),
             in: .rect(cornerRadius: 28)
         )
         .clipShape(RoundedRectangle(cornerRadius: 28))
         .overlay(
             RoundedRectangle(cornerRadius: 28)
-                .stroke(
-                    colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.1),
-                    lineWidth: 1
-                )
+                .stroke(glassBorder, lineWidth: 1)
         )
+        .animation(
+            viewModel.animationsEnabled
+                ? .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.08)
+                : nil,
+            value: animatedCardSize
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
-            isFieldFocused = true
+            focusInputField()
+        }
+        .onChange(of: viewModel.focusTrigger) { _, _ in
+            focusInputField()
         }
         .onChange(of: viewModel.filteredItems.count) { _, _ in
             hoveredIndex = nil
+        }
+        .onChange(of: animatedCardSize) { _, _ in
+            SessionManager.shared.panel?.invalidateShadow()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                SessionManager.shared.panel?.invalidateShadow()
+            }
+        }
+    }
+
+    private func focusInputField() {
+        isFieldFocused = false
+        DispatchQueue.main.async {
+            isFieldFocused = true
         }
     }
 
@@ -163,12 +216,7 @@ public struct PickerRootView: View {
                 HStack(spacing: 12) {
                     // Multi-select ballot indicator
                     if viewModel.multiSelect && !item.isNonSelectable {
-                        let ballotStr = isMultiSelected
-                            ? (viewModel.ballotSelected ?? " ")
-                            : (viewModel.ballotUnselected ?? " ")
-                        Text(ballotStr)
-                            .font(.system(size: 14))
-                            .foregroundColor(isSelected ? .accentColor : .secondary)
+                        renderBallotIndicator(isMultiSelected: isMultiSelected, isSelected: isSelected)
                     }
 
                     // Smart icon rendering (respects element-icon { enabled: false })
@@ -229,6 +277,32 @@ public struct PickerRootView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+    }
+
+    private func containsPrivateUseGlyph(_ text: String) -> Bool {
+        text.unicodeScalars.contains { s in
+            (0xE000...0xF8FF).contains(s.value) || (0xF0000...0xFFFFD).contains(s.value)
+        }
+    }
+
+    @ViewBuilder
+    private func renderBallotIndicator(isMultiSelected: Bool, isSelected: Bool) -> some View {
+        let custom = isMultiSelected ? viewModel.ballotSelected : viewModel.ballotUnselected
+        if let customStr = custom, customStr.isEmpty {
+            EmptyView()
+        } else if let customStr = custom, !containsPrivateUseGlyph(customStr) {
+            Text(customStr)
+                .font(.system(size: 13))
+                .foregroundColor(isMultiSelected || isSelected ? .accentColor : .secondary)
+        } else {
+            Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(
+                    isMultiSelected
+                        ? .accentColor
+                        : (colorScheme == .dark ? Color.white.opacity(0.35) : Color.black.opacity(0.3))
+                )
+        }
     }
 
     @ViewBuilder
