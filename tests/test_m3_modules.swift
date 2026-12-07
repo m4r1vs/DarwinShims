@@ -112,8 +112,9 @@ assertEqual(duplicateCount, 0, "AppDiscovery produces ZERO duplicate application
 
 // Verify standard system applications are discovered
 let allAppNames = apps.map { $0.displayText.lowercased() }
-let hasFinderOrTerminal = allAppNames.contains("finder") || allAppNames.contains("terminal") || allAppNames.contains("safari") || allAppNames.contains("calculator")
-assertTrue(hasFinderOrTerminal, "AppDiscovery successfully extracted at least one core macOS application (Finder/Terminal/Safari/Calculator)")
+assertTrue(allAppNames.contains("finder"), "AppDiscovery discovers Finder.app")
+let hasSystemApps = allAppNames.contains("terminal") || allAppNames.contains("safari") || allAppNames.contains("calculator")
+assertTrue(hasSystemApps, "AppDiscovery successfully extracted core macOS applications (Terminal/Safari/Calculator)")
 
 // ============================================================================
 // SUITE 3: SSHManager & Host Parsing Tests

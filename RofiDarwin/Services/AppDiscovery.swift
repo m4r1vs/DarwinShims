@@ -11,8 +11,13 @@ public final class AppDiscovery {
     private let searchRoots: [(path: String, maxDepth: Int)] = [
         ("/Applications", 2),
         ("/System/Applications", 2),
+        ("/System/Library/CoreServices/Applications", 2),
         (NSHomeDirectory() + "/Applications", 2),
         ("/Applications/Nix Apps", 2)
+    ]
+
+    private let explicitAppBundles: [String] = [
+        "/System/Library/CoreServices/Finder.app"
     ]
 
     private init() {
@@ -37,6 +42,17 @@ public final class AppDiscovery {
                 maxDepth: root.maxDepth,
                 currentDepth: 1,
                 fileManager: fileManager,
+                seenBundlePaths: &seenBundlePaths,
+                seenAppNames: &seenAppNames,
+                results: &results
+            )
+        }
+
+        for bundlePath in explicitAppBundles {
+            guard fileManager.fileExists(atPath: bundlePath) else { continue }
+            registerAppBundle(
+                at: bundlePath,
+                fileName: (bundlePath as NSString).lastPathComponent,
                 seenBundlePaths: &seenBundlePaths,
                 seenAppNames: &seenAppNames,
                 results: &results
@@ -91,28 +107,13 @@ public final class AppDiscovery {
 
             if entry.hasSuffix(".app") {
                 // Never descend into .app bundles
-                let resolvedPath = URL(fileURLWithPath: fullPath).resolvingSymlinksInPath().path
-                if seenBundlePaths.contains(fullPath) || seenBundlePaths.contains(resolvedPath) {
-                    continue
-                }
-                if isBackgroundOrAccessoryApp(bundlePath: fullPath) {
-                    continue
-                }
-
-                let name = extractAppName(bundlePath: fullPath, fileName: entry)
-                guard seenAppNames.insert(name.lowercased()).inserted else { continue }
-                seenBundlePaths.insert(fullPath)
-                seenBundlePaths.insert(resolvedPath)
-
-                let idx = results.count
-                let rofiItem = RofiItem(
-                    id: idx,
-                    originalIndex: idx,
-                    rawLine: name,
-                    isApplication: true,
-                    appBundlePath: fullPath
+                registerAppBundle(
+                    at: fullPath,
+                    fileName: entry,
+                    seenBundlePaths: &seenBundlePaths,
+                    seenAppNames: &seenAppNames,
+                    results: &results
                 )
-                results.append(rofiItem)
             } else if currentDepth < maxDepth {
                 var isDir: ObjCBool = false
                 if fileManager.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue {
@@ -128,6 +129,37 @@ public final class AppDiscovery {
                 }
             }
         }
+    }
+
+    private func registerAppBundle(
+        at fullPath: String,
+        fileName: String,
+        seenBundlePaths: inout Set<String>,
+        seenAppNames: inout Set<String>,
+        results: inout [RofiItem]
+    ) {
+        let resolvedPath = URL(fileURLWithPath: fullPath).resolvingSymlinksInPath().path
+        if seenBundlePaths.contains(fullPath) || seenBundlePaths.contains(resolvedPath) {
+            return
+        }
+        if isBackgroundOrAccessoryApp(bundlePath: fullPath) {
+            return
+        }
+
+        let name = extractAppName(bundlePath: fullPath, fileName: fileName)
+        guard seenAppNames.insert(name.lowercased()).inserted else { return }
+        seenBundlePaths.insert(fullPath)
+        seenBundlePaths.insert(resolvedPath)
+
+        let idx = results.count
+        let rofiItem = RofiItem(
+            id: idx,
+            originalIndex: idx,
+            rawLine: name,
+            isApplication: true,
+            appBundlePath: fullPath
+        )
+        results.append(rofiItem)
     }
 
     private func computeDirectoryFingerprint() -> String {
@@ -152,6 +184,15 @@ public final class AppDiscovery {
                     }
                 }
             }
+        }
+
+        for bundlePath in explicitAppBundles {
+            guard fileManager.fileExists(atPath: bundlePath) else {
+                parts.append("\(bundlePath):missing")
+                continue
+            }
+            let bundleMtime = modificationTimestamp(forPath: bundlePath, fileManager: fileManager)
+            parts.append("\(bundlePath):\(bundleMtime)")
         }
 
         return parts.joined(separator: "|")

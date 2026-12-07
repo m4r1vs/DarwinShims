@@ -208,6 +208,16 @@ struct NewFeatureUnitTests {
         assertTrue(!appNamesLower.contains("rofidarwin"), "LSUIElement RofiDarwin.app is excluded")
         assertTrue(!appNamesLower.contains("menubarcompat"), "LSUIElement MenubarCompat.app is excluded")
         assertTrue(!appNamesLower.contains("claude code url handler"), "LSBackgroundOnly app is excluded")
+        let finderApp = apps.first { $0.displayText.lowercased() == "finder" }
+        assertTrue(finderApp != nil, "Discovered Finder.app from /System/Library/CoreServices/Finder.app")
+        assertEqual(finderApp?.appBundlePath, "/System/Library/CoreServices/Finder.app", "Finder bundle path points to CoreServices/Finder.app")
+        if let finderPath = finderApp?.appBundlePath {
+            let finderIcon = AppDiscovery.shared.icon(forBundlePath: finderPath)
+            assertTrue(finderIcon.size.width > 0 && finderIcon.size.height > 0, "Loaded native NSWorkspace icon for Finder")
+        }
+        if fm.fileExists(atPath: "/System/Library/CoreServices/Applications/Keychain Access.app") {
+            assertTrue(appNamesLower.contains("keychain access"), "Found /System/Library/CoreServices/Applications/Keychain Access.app")
+        }
         let homeManagerApps = NSHomeDirectory() + "/Applications/Home Manager Apps"
         if fm.fileExists(atPath: homeManagerApps + "/Obsidian.app") {
             assertTrue(appNamesLower.contains("obsidian"), "Found ~/Applications/Home Manager Apps/Obsidian.app")
