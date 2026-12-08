@@ -1,17 +1,25 @@
 import AppKit
 import SwiftUI
 import QuartzCore
+import ApplicationServices
 
 @MainActor
 public final class SessionManager {
     public static let shared = SessionManager()
+    /// Device-dependent modifier flag for Right Command (`NX_DEVICERCMDKEYMASK` in `<IOKit/hidsystem/IOLLEvent.h>`).
+    public static let rightCommandDeviceMask: UInt = 0x00000010
 
     public let viewModel = PickerViewModel()
+    public var pinStore: PinStore = .shared
     public private(set) var panel: RofiPanel!
     public private(set) var activeClientFd: Int32?
     public var sendResponseCallback: ((Int32, [String: Any]) -> Void)?
     private var keyEventMonitor: Any?
     private var previousApp: NSRunningApplication?
+
+    private var activeMenuBarEntries: [MenuBarEntry] = []
+    private var activeMenuBarEntriesById: [String: MenuBarEntry] = [:]
+    private var activeMenuBarTargetApp: NSRunningApplication?
 
     public private(set) var sessionArgs: [String] = []
     public private(set) var sessionEnv: [String: String] = [:]
@@ -121,6 +129,78 @@ public final class SessionManager {
             let clipItems = ClipboardManager.shared.toRofiItems()
             viewModel.setItems(clipItems)
             presentPanel()
+        } else if viewModel.isMenuBarMode {
+            activeMenuBarEntries = []
+            activeMenuBarEntriesById = [:]
+            activeMenuBarTargetApp = nil
+
+            let targetApp = previousApp
+            if !viewModel.hasExplicitPrompt {
+                viewModel.prompt = targetApp?.localizedName ?? "Menu Bar"
+            }
+
+            guard AXIsProcessTrusted() else {
+                viewModel.setItems([
+                    RofiItem(
+                        id: 0,
+                        originalIndex: 0,
+                        rawLine: "Grant Accessibility permission to RofiDarwin in System Settings",
+                        subtitle: "Privacy & Security › Accessibility",
+                        iconPath: "lock.shield",
+                        isNonSelectable: true
+                    )
+                ])
+                presentPanel()
+                return
+            }
+
+            guard let app = targetApp else {
+                viewModel.setItems([
+                    RofiItem(
+                        id: 0,
+                        originalIndex: 0,
+                        rawLine: "No active application found",
+                        isNonSelectable: true
+                    )
+                ])
+                presentPanel()
+                return
+            }
+
+            let pid = app.processIdentifier
+            let appName = app.localizedName ?? "Menu Bar"
+            let scope = MenuBarManager.pinScope(for: app)
+
+            // Crawl menu bar off MainActor BEFORE activating RofiDarwin so context-sensitive
+            // menus (e.g. Adobe Lightroom "Edit In") stay enabled while reading.
+            Task { @MainActor [weak self] in
+                let entries = await Task.detached(priority: .userInitiated) {
+                    MenuBarManager.crawlMenuBar(pid: pid)
+                }.value
+
+                guard let self = self, self.activeClientFd == clientFd else { return }
+
+                self.activeMenuBarEntries = entries
+                self.activeMenuBarEntriesById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                self.activeMenuBarTargetApp = app
+                self.viewModel.pinScope = scope
+
+                if entries.isEmpty {
+                    self.viewModel.setItems([
+                        RofiItem(
+                            id: 0,
+                            originalIndex: 0,
+                            rawLine: "No menu bar items available for \(appName)",
+                            isNonSelectable: true
+                        )
+                    ])
+                } else {
+                    let pinned = self.pinStore.pinnedKeys(for: scope)
+                    let items = MenuBarManager.toRofiItems(entries: entries, pinnedKeys: pinned)
+                    self.viewModel.setItems(items)
+                }
+                self.presentPanel()
+            }
         } else if (viewModel.isCombiMode || viewModel.isDrunMode) && viewModel.activeScriptPath == nil {
             let apps = AppDiscovery.shared.discoverApplications()
             let scripts = ScriptEntryDiscovery.shared.discoverEntries(
@@ -351,6 +431,39 @@ public final class SessionManager {
                 dismissPanel(restoreFocus: true)
                 PasteHelper.pasteIntoFrontmostApp()
                 return
+            }
+
+            sendResponse([
+                "type": "session_result",
+                "status": "cancelled",
+                "exit_code": 1,
+                "stdout": "",
+                "stderr": ""
+            ], to: clientFd)
+            dismissPanel(restoreFocus: true)
+            return
+        }
+
+        // 0b. Native Menu Bar Mode
+        if viewModel.isMenuBarMode {
+            if hasSelected {
+                let item = viewModel.filteredItems[viewModel.selectedIndex]
+                if item.isNonSelectable {
+                    return
+                }
+                if let menuId = item.menuItemId, let entry = activeMenuBarEntriesById[menuId] {
+                    let targetApp = activeMenuBarTargetApp
+                    sendResponse([
+                        "type": "session_result",
+                        "status": "completed",
+                        "exit_code": 0,
+                        "stdout": "\(entry.id)\n",
+                        "stderr": ""
+                    ], to: clientFd)
+                    dismissPanel(restoreFocus: true)
+                    MenuBarManager.trigger(entry: entry, targetApp: targetApp, delayMs: 50)
+                    return
+                }
             }
 
             sendResponse([
@@ -615,6 +728,9 @@ public final class SessionManager {
         stdinLineBuffer = ""
         nextStdinItemIndex = 0
         isRunningScript = false
+        activeMenuBarEntries = []
+        activeMenuBarEntriesById = [:]
+        activeMenuBarTargetApp = nil
 
         // Wipe previous session's view state (emojis / expanded results) while hidden
         // so the next invocation starts completely fresh on frame 0 with no stale flash.
@@ -661,13 +777,52 @@ public final class SessionManager {
         return viewModel.isVisible && panel != nil && panel.isVisible
     }
 
+    public func togglePinForSelectedItem() {
+        guard viewModel.isMenuBarMode,
+              let scope = viewModel.pinScope,
+              viewModel.selectedIndex >= 0,
+              viewModel.selectedIndex < viewModel.filteredItems.count else {
+            return
+        }
+
+        let item = viewModel.filteredItems[viewModel.selectedIndex]
+        guard !item.isNonSelectable, let key = item.pinKey, !key.isEmpty else {
+            return
+        }
+
+        pinStore.togglePin(scope: scope, key: key)
+        let pinned = pinStore.pinnedKeys(for: scope)
+        let rebuilt = MenuBarManager.toRofiItems(entries: activeMenuBarEntries, pinnedKeys: pinned)
+        viewModel.setItems(rebuilt, preservePinKey: key)
+    }
+
+    public func loadMenuBarEntriesForTesting(_ entries: [MenuBarEntry], scope: String, prompt: String = "TestApp") {
+        viewModel.configure(prompt: prompt, args: ["-show", "menubar", "-p", prompt], rawLines: [])
+        activeMenuBarEntries = entries
+        activeMenuBarEntriesById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        activeMenuBarTargetApp = nil
+        viewModel.pinScope = scope
+        let pinned = pinStore.pinnedKeys(for: scope)
+        viewModel.setItems(MenuBarManager.toRofiItems(entries: entries, pinnedKeys: pinned))
+    }
+
     public func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isCtrl = flags.contains(.control)
         let isAlt = flags.contains(.option)
         let isShift = flags.contains(.shift)
+        let isRightCommand = flags.contains(.command)
+            && (event.modifierFlags.rawValue & SessionManager.rightCommandDeviceMask) != 0
         let noModifiers = flags.isDisjoint(with: [.control, .option, .command])
         let keyCode = event.keyCode
+
+        // Pin / unpin selected menubar item: Right Command + K (keyCode 40)
+        if isRightCommand && !isCtrl && !isAlt && !isShift && keyCode == 40 {
+            if viewModel.isMenuBarMode {
+                togglePinForSelectedItem()
+                return nil
+            }
+        }
 
         // Cancel: Escape (53)
         if keyCode == 53 {
@@ -843,6 +998,7 @@ public final class SessionManager {
             "panel_height": panel.frame.height,
             "items": cleanItems,
             "raw_items": rawItems,
+            "pinned_items": viewModel.allItems.filter(\.isPinned).map(\.displayText),
             "selected_index": open ? viewModel.selectedIndex : -1,
             "selected_text": open ? selText : "",
             "custom_query": viewModel.searchText,
@@ -885,6 +1041,13 @@ public final class SessionManager {
                 actualKey = parts.last!
                 actualModifiers.append(contentsOf: parts.dropLast())
             }
+        }
+
+        if actualKey.lowercased() == "k"
+            && actualModifiers.contains(where: { $0.lowercased() == "rcmd" })
+            && viewModel.isMenuBarMode {
+            togglePinForSelectedItem()
+            return getState()
         }
 
         viewModel.handleKey(key: actualKey, modifiers: actualModifiers)

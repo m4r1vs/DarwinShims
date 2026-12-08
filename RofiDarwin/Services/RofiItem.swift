@@ -17,6 +17,9 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
     public var scriptExec: [String]?
     public var isNonSelectable: Bool
     public var clipboardEntryId: String?
+    public var pinKey: String?
+    public var isPinned: Bool
+    public var menuItemId: String?
 
     public init(
         id: Int,
@@ -31,7 +34,10 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
         iconPath: String? = nil,
         meta: String? = nil,
         isNonSelectable: Bool = false,
-        clipboardEntryId: String? = nil
+        clipboardEntryId: String? = nil,
+        pinKey: String? = nil,
+        isPinned: Bool = false,
+        menuItemId: String? = nil
     ) {
         self.id = id
         self.originalIndex = originalIndex
@@ -41,6 +47,9 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
         self.isScriptEntry = isScriptEntry
         self.scriptExec = scriptExec
         self.clipboardEntryId = clipboardEntryId
+        self.pinKey = pinKey
+        self.isPinned = isPinned
+        self.menuItemId = menuItemId
 
         var extractedRawText = rawLine
         var extractedMeta: [String: String] = [:]
@@ -101,7 +110,10 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
             iconPath: iconPath,
             meta: meta,
             isNonSelectable: isNonSelectable,
-            clipboardEntryId: clipboardEntryId
+            clipboardEntryId: clipboardEntryId,
+            pinKey: pinKey,
+            isPinned: isPinned,
+            menuItemId: menuItemId
         )
         copy.displayText = displayText
         copy.info = info

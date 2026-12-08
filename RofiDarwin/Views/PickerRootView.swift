@@ -237,6 +237,12 @@ public struct PickerRootView: View {
 
                     Spacer()
 
+                    if item.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.accentColor.opacity(0.85))
+                    }
+
                     // Render subtitle (NEVER render opaque item.info)
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
                         Text(subtitle)

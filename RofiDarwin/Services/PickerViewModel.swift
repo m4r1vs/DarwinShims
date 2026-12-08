@@ -78,6 +78,9 @@ public final class PickerViewModel: ObservableObject {
     public var isCombiMode: Bool = false
     public var isDrunMode: Bool = false
     public var isCliphistMode: Bool = false
+    public var isMenuBarMode: Bool = false
+    public var pinScope: String? = nil
+    public var hasExplicitPrompt: Bool = false
 
     public init() {}
 
@@ -109,6 +112,9 @@ public final class PickerViewModel: ObservableObject {
         self.isCombiMode = false
         self.isDrunMode = false
         self.isCliphistMode = false
+        self.isMenuBarMode = false
+        self.pinScope = nil
+        self.hasExplicitPrompt = false
         self.multiSelectedIndices.removeAll()
         self.themeConfig = ThemeConfig()
 
@@ -127,6 +133,7 @@ public final class PickerViewModel: ObservableObject {
             let arg = args[i]
             if arg == "-p" && i + 1 < args.count {
                 p = args[i + 1]
+                self.hasExplicitPrompt = true
                 i += 1
             } else if arg == "-mesg" && i + 1 < args.count {
                 let msg = args[i + 1]
@@ -204,6 +211,8 @@ public final class PickerViewModel: ObservableObject {
             self.isDrunMode = true
         } else if showMode == "cliphist" {
             self.isCliphistMode = true
+        } else if showMode == "menubar" {
+            self.isMenuBarMode = true
         }
 
         self.prompt = p
@@ -244,6 +253,9 @@ public final class PickerViewModel: ObservableObject {
         self.isDrunMode = false
         self.isSSHMode = false
         self.isCliphistMode = false
+        self.isMenuBarMode = false
+        self.pinScope = nil
+        self.hasExplicitPrompt = false
     }
 
     @discardableResult
@@ -308,11 +320,14 @@ public final class PickerViewModel: ObservableObject {
         }
     }
 
-    public func setItems(_ items: [RofiItem], keepSelection: Bool = false) {
+    public func setItems(_ items: [RofiItem], keepSelection: Bool = false, preservePinKey: String? = nil) {
         let previousIndex = self.selectedIndex
         self.allItems = items
         self.filterItems()
-        if keepSelection && !self.filteredItems.isEmpty {
+        if let targetKey = preservePinKey,
+           let matchedIdx = self.filteredItems.firstIndex(where: { $0.pinKey == targetKey && !$0.isNonSelectable }) {
+            self.selectedIndex = matchedIdx
+        } else if keepSelection && !self.filteredItems.isEmpty {
             let clamped = max(0, min(self.filteredItems.count - 1, previousIndex))
             if !self.filteredItems[clamped].isNonSelectable {
                 self.selectedIndex = clamped
@@ -397,6 +412,7 @@ public final class PickerViewModel: ObservableObject {
             }
 
             scored.sort { a, b in
+                if a.item.isPinned != b.item.isPinned { return a.item.isPinned }
                 if a.tier != b.tier { return a.tier < b.tier }
                 return a.order < b.order
             }
