@@ -1,4 +1,5 @@
 import AppKit
+import ShimsCore
 import SwiftUI
 import QuartzCore
 import ApplicationServices
@@ -12,10 +13,11 @@ public final class SessionManager {
     public let viewModel = PickerViewModel()
     public var pinStore: PinStore = .shared
     public private(set) var panel: RofiPanel!
-    public private(set) var activeClientFd: Int32?
-    public var sendResponseCallback: ((Int32, [String: Any]) -> Void)?
+    public private(set) var activeClient: ClientID?
+    public var sendResponseCallback: ((ClientID, Message) -> Void)?
     private var keyEventMonitor: Any?
     private var previousApp: NSRunningApplication?
+    private weak var openMenu: NSMenu?
 
     private var activeMenuBarEntries: [MenuBarEntry] = []
     private var activeMenuBarEntriesById: [String: MenuBarEntry] = [:]
@@ -32,6 +34,20 @@ public final class SessionManager {
     private init() {
         setupPanel()
         setupKeyMonitor()
+        trackOpenMenus()
+    }
+
+    /// Status menus belong to this process too, and an open one takes every key
+    /// press. Remember it, so the picker can close it before it appears.
+    private func trackOpenMenus() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
+            let menu = note.object as? NSMenu
+            MainActor.assumeIsolated { self?.openMenu = menu }
+        }
+        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openMenu = nil }
+        }
     }
 
     public func setupPanel() {
@@ -70,7 +86,7 @@ public final class SessionManager {
     }
 
     public func startSession(
-        clientFd: Int32,
+        client: ClientID,
         args: [String],
         env: [String: String],
         cwd: String,
@@ -83,17 +99,17 @@ public final class SessionManager {
         }
         NSApp.unhide(nil)
 
-        if let prevFd = activeClientFd, prevFd != clientFd {
+        if let previous = activeClient, previous != client {
             sendResponse([
                 "type": "session_result",
                 "status": "cancelled",
                 "exit_code": 1,
                 "stdout": "",
                 "stderr": "Session superseded by new client\n"
-            ], to: prevFd)
+            ], to: previous)
         }
 
-        self.activeClientFd = clientFd
+        self.activeClient = client
         self.sessionArgs = args
         self.sessionEnv = env
         self.sessionCwd = cwd
@@ -144,7 +160,7 @@ public final class SessionManager {
                     RofiItem(
                         id: 0,
                         originalIndex: 0,
-                        rawLine: "Grant Accessibility permission to RofiDarwin in System Settings",
+                        rawLine: "Grant Accessibility permission to DarwinShims in System Settings",
                         subtitle: "Privacy & Security › Accessibility",
                         iconPath: "lock.shield",
                         isNonSelectable: true
@@ -171,14 +187,14 @@ public final class SessionManager {
             let appName = app.localizedName ?? "Menu Bar"
             let scope = MenuBarManager.pinScope(for: app)
 
-            // Crawl menu bar off MainActor BEFORE activating RofiDarwin so context-sensitive
+            // Crawl menu bar off MainActor BEFORE activating DarwinShims so context-sensitive
             // menus (e.g. Adobe Lightroom "Edit In") stay enabled while reading.
             Task { @MainActor [weak self] in
                 let entries = await Task.detached(priority: .userInitiated) {
                     MenuBarManager.crawlMenuBar(pid: pid)
                 }.value
 
-                guard let self = self, self.activeClientFd == clientFd else { return }
+                guard let self = self, self.activeClient == client else { return }
 
                 self.activeMenuBarEntries = entries
                 self.activeMenuBarEntriesById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -204,7 +220,7 @@ public final class SessionManager {
         } else if (viewModel.isCombiMode || viewModel.isDrunMode) && viewModel.activeScriptPath == nil {
             let apps = AppDiscovery.shared.discoverApplications()
             let scripts = ScriptEntryDiscovery.shared.discoverEntries(
-                pathOverride: env["ROFI_DARWIN_ENTRIES_PATH"]
+                pathOverride: env["DARWIN_SHIMS_LAUNCHER_CONFIG"]
             )
             var merged = apps + scripts
             merged.sort { $0.displayText.localizedCaseInsensitiveCompare($1.displayText) == .orderedAscending }
@@ -225,7 +241,7 @@ public final class SessionManager {
                     clientEnv: env,
                     cwd: cwd
                 )
-                guard let self = self, self.activeClientFd == clientFd else { return }
+                guard let self = self, self.activeClient == client else { return }
                 self.isRunningScript = false
 
                 if initial.exitCode != 0 {
@@ -235,7 +251,7 @@ public final class SessionManager {
                         "exit_code": initial.exitCode,
                         "stdout": "",
                         "stderr": initial.stderr
-                    ], to: clientFd)
+                    ], to: client)
                     self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
                     return
                 }
@@ -248,6 +264,7 @@ public final class SessionManager {
     }
 
     private func presentPanel() {
+        openMenu?.cancelTrackingWithoutAnimation()
         let wasVisible = panel.isVisible
 
         if wasVisible {
@@ -310,8 +327,8 @@ public final class SessionManager {
         return nil
     }
 
-    public func appendStdin(clientFd: Int32, chunk: String) {
-        guard activeClientFd == clientFd, !chunk.isEmpty else { return }
+    public func appendStdin(client: ClientID, chunk: String) {
+        guard activeClient == client, !chunk.isEmpty else { return }
         stdinLineBuffer += chunk
 
         guard let lastNL = stdinLineBuffer.lastIndex(of: "\n") else {
@@ -323,8 +340,8 @@ public final class SessionManager {
         appendParsedStdinLines(completePart.components(separatedBy: "\n"))
     }
 
-    public func finishStdin(clientFd: Int32) {
-        guard activeClientFd == clientFd else { return }
+    public func finishStdin(client: ClientID) {
+        guard activeClient == client else { return }
         guard !stdinLineBuffer.isEmpty else { return }
         let trailing = stdinLineBuffer
         stdinLineBuffer = ""
@@ -394,7 +411,7 @@ public final class SessionManager {
     }
 
     public func acceptCurrentSession() {
-        guard let clientFd = activeClientFd else {
+        guard let client = activeClient else {
             dismissPanel()
             return
         }
@@ -427,7 +444,7 @@ public final class SessionManager {
                     "exit_code": 0,
                     "stdout": restored.isEmpty ? "" : "\(restored)\n",
                     "stderr": ""
-                ], to: clientFd)
+                ], to: client)
                 dismissPanel(restoreFocus: true)
                 PasteHelper.pasteIntoFrontmostApp()
                 return
@@ -439,7 +456,7 @@ public final class SessionManager {
                 "exit_code": 1,
                 "stdout": "",
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
             dismissPanel(restoreFocus: true)
             return
         }
@@ -459,7 +476,7 @@ public final class SessionManager {
                         "exit_code": 0,
                         "stdout": "\(entry.id)\n",
                         "stderr": ""
-                    ], to: clientFd)
+                    ], to: client)
                     dismissPanel(restoreFocus: true)
                     MenuBarManager.trigger(entry: entry, targetApp: targetApp, delayMs: 50)
                     return
@@ -472,7 +489,7 @@ public final class SessionManager {
                 "exit_code": 1,
                 "stdout": "",
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
             dismissPanel(restoreFocus: true)
             return
         }
@@ -486,7 +503,7 @@ public final class SessionManager {
                 "exit_code": 0,
                 "stdout": output,
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
             dismissPanel()
             return
         }
@@ -535,7 +552,7 @@ public final class SessionManager {
                         clientEnv: env,
                         cwd: cwd
                     )
-                    guard let self = self, self.activeClientFd == clientFd else { return }
+                    guard let self = self, self.activeClient == client else { return }
                     self.isRunningScript = false
 
                     if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -551,7 +568,7 @@ public final class SessionManager {
                             "exit_code": result.exitCode,
                             "stdout": "",
                             "stderr": result.stderr
-                        ], to: clientFd)
+                        ], to: client)
                         self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
                     }
                 }
@@ -563,7 +580,7 @@ public final class SessionManager {
                     "exit_code": 1,
                     "stdout": "",
                     "stderr": ""
-                ], to: clientFd)
+                ], to: client)
                 dismissPanel()
                 return
             }
@@ -581,7 +598,7 @@ public final class SessionManager {
                         "exit_code": 0,
                         "stdout": "\(item.displayText)\n",
                         "stderr": ""
-                    ], to: clientFd)
+                    ], to: client)
                     dismissPanel(restoreFocus: false)
                     return
                 }
@@ -596,7 +613,7 @@ public final class SessionManager {
                         "exit_code": 0,
                         "stdout": "\(label)\n",
                         "stderr": ""
-                    ], to: clientFd)
+                    ], to: client)
                     dismissPanel(restoreFocus: false)
                     ScriptEntryDiscovery.shared.launchEntry(exec: exec, env: env, cwd: cwd)
                     return
@@ -618,7 +635,7 @@ public final class SessionManager {
                             clientEnv: env,
                             cwd: cwd
                         )
-                        guard let self = self, self.activeClientFd == clientFd else { return }
+                        guard let self = self, self.activeClient == client else { return }
                         self.isRunningScript = false
                         self.sendResponse([
                             "type": "session_result",
@@ -626,7 +643,7 @@ public final class SessionManager {
                             "exit_code": 0,
                             "stdout": "\(query)\n",
                             "stderr": ""
-                        ], to: clientFd)
+                        ], to: client)
                         self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
                     }
                     return
@@ -638,7 +655,7 @@ public final class SessionManager {
                         "exit_code": 0,
                         "stdout": "\(viewModel.searchText)\n",
                         "stderr": ""
-                    ], to: clientFd)
+                    ], to: client)
                     dismissPanel()
                     return
                 }
@@ -655,7 +672,7 @@ public final class SessionManager {
                 "exit_code": 0,
                 "stdout": "\(item.displayText)\n",
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
             dismissPanel(restoreFocus: false)
             return
         }
@@ -678,7 +695,7 @@ public final class SessionManager {
                 "exit_code": 0,
                 "stdout": output,
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
             dismissPanel()
             return
         }
@@ -692,7 +709,7 @@ public final class SessionManager {
                     "exit_code": 0,
                     "stdout": "\(viewModel.searchText)\n",
                     "stderr": ""
-                ], to: clientFd)
+                ], to: client)
                 dismissPanel()
                 return
             }
@@ -705,26 +722,26 @@ public final class SessionManager {
             "exit_code": 1,
             "stdout": "",
             "stderr": ""
-        ], to: clientFd)
+        ], to: client)
         dismissPanel()
     }
 
     public func cancelCurrentSession() {
-        if let clientFd = activeClientFd {
+        if let client = activeClient {
             sendResponse([
                 "type": "session_result",
                 "status": "cancelled",
                 "exit_code": 1,
                 "stdout": "",
                 "stderr": ""
-            ], to: clientFd)
+            ], to: client)
         }
         dismissPanel()
     }
 
     private func dismissPanel(restoreFocus: Bool = true, hideIfFrontmost: Bool = false) {
         panel.orderOut(nil)
-        activeClientFd = nil
+        activeClient = nil
         stdinLineBuffer = ""
         nextStdinItemIndex = 0
         isRunningScript = false
@@ -755,8 +772,8 @@ public final class SessionManager {
         previousApp = nil
     }
 
-    public func handleClientDisconnect(clientFd: Int32) {
-        if activeClientFd == clientFd {
+    public func handleClientDisconnect(client: ClientID) {
+        if activeClient == client {
             dismissPanel()
         }
     }
@@ -1077,7 +1094,7 @@ public final class SessionManager {
         return ["status": "ok", "visible": false, "is_open": false]
     }
 
-    private func sendResponse(_ response: [String: Any], to clientFd: Int32) {
-        sendResponseCallback?(clientFd, response)
+    private func sendResponse(_ response: [String: Any], to client: ClientID) {
+        sendResponseCallback?(client, response)
     }
 }

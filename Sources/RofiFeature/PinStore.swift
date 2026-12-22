@@ -1,5 +1,6 @@
-import Foundation
 import Darwin
+import Foundation
+import ShimsCore
 
 @MainActor
 public final class PinStore {
@@ -16,9 +17,7 @@ public final class PinStore {
         if let custom = storageDir {
             baseDir = custom
         } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
-            baseDir = appSupport.appendingPathComponent("RofiDarwin", isDirectory: true)
+            baseDir = ShimPaths.stateDirectory
         }
         self.storageDir = baseDir
         self.pinsFileURL = baseDir.appendingPathComponent("pins.json", isDirectory: false)

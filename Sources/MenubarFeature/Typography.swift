@@ -1,5 +1,5 @@
 import AppKit
-import CoreText
+import ShimsUI
 
 public final class Typography {
     public static let shared = Typography()
@@ -20,7 +20,7 @@ public final class Typography {
         }
         cacheLock.unlock()
 
-        let baseCT = NSFont.systemFont(ofSize: size, weight: weight) as CTFont
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
 
         let fallbackFontNames = [
             "SFProDisplay Nerd Font",
@@ -36,18 +36,7 @@ public final class Typography {
             "GoMono Nerd Font"
         ]
 
-        var cascadeDescriptors: [CTFontDescriptor] = []
-        for name in fallbackFontNames {
-            let desc = CTFontDescriptorCreateWithNameAndSize(name as CFString, size)
-            cascadeDescriptors.append(desc)
-        }
-
-        let attributes: [CFString: Any] = [
-            kCTFontCascadeListAttribute: cascadeDescriptors
-        ]
-        let descriptorWithCascade = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-        let cascadedCTFont = CTFontCreateCopyWithAttributes(baseCT, size, nil, descriptorWithCascade)
-        let result = cascadedCTFont as NSFont
+        let result = NerdFont.cascade(base, size: size, families: fallbackFontNames)
 
         cacheLock.lock()
         fontCache[cacheKey] = result

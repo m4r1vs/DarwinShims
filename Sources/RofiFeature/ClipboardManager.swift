@@ -1,7 +1,8 @@
-import Foundation
 import AppKit
 import CryptoKit
 import Darwin
+import Foundation
+import ShimsCore
 
 nonisolated public enum ClipboardEntryKind: String, Codable, Sendable {
     case text
@@ -71,9 +72,7 @@ public final class ClipboardManager {
         if let custom = storageDir {
             baseDir = custom
         } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
-            baseDir = appSupport.appendingPathComponent("RofiDarwin/clipboard", isDirectory: true)
+            baseDir = ShimPaths.stateDirectory.appendingPathComponent("clipboard", isDirectory: true)
         }
         self.storageDir = baseDir
         self.imagesDir = baseDir.appendingPathComponent("images", isDirectory: true)

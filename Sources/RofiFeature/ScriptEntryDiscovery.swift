@@ -1,4 +1,5 @@
 import Foundation
+import ShimsCore
 
 nonisolated public struct ScriptManifest: Codable, Sendable {
     public let entries: [ScriptEntry]
@@ -22,7 +23,7 @@ public final class ScriptEntryDiscovery {
     private var cachedItems: [RofiItem] = []
 
     public init(manifestPath: String? = nil) {
-        self.defaultManifestPath = manifestPath ?? (NSHomeDirectory() + "/.config/rofi-darwin/entries.json")
+        self.defaultManifestPath = manifestPath ?? ShimPaths.launcherConfig
     }
 
     public func discoverEntries(pathOverride: String? = nil, forceRefresh: Bool = false) -> [RofiItem] {

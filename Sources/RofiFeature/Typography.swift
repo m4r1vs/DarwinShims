@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import ShimsUI
 import SwiftUI
 
 public enum ReformaStyle: String, CaseIterable {
@@ -67,9 +68,9 @@ public final class Typography {
         cacheLock.unlock()
 
         // 1. Resolve base font
-        let baseCT: CTFont
+        let base: NSFont
         if let customFont = NSFont(name: style.rawValue, size: size) {
-            baseCT = customFont as CTFont
+            base = customFont
         } else {
             let weight: NSFont.Weight
             switch style {
@@ -77,7 +78,7 @@ public final class Typography {
             case .gris, .grisItalica: weight = .regular
             case .negra, .negraItalica: weight = .bold
             }
-            baseCT = NSFont.systemFont(ofSize: size, weight: weight) as CTFont
+            base = NSFont.systemFont(ofSize: size, weight: weight)
         }
 
         // 2. Build cascade list fallback descriptors prioritizing SFProDisplay Nerd Font
@@ -94,18 +95,7 @@ public final class Typography {
             "Symbols Nerd Font"
         ]
 
-        var cascadeDescriptors: [CTFontDescriptor] = []
-        for name in fallbackFontNames {
-            let desc = CTFontDescriptorCreateWithNameAndSize(name as CFString, size)
-            cascadeDescriptors.append(desc)
-        }
-
-        let attributes: [CFString: Any] = [
-            kCTFontCascadeListAttribute: cascadeDescriptors
-        ]
-        let descriptorWithCascade = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-        let cascadedCTFont = CTFontCreateCopyWithAttributes(baseCT, size, nil, descriptorWithCascade)
-        let result = cascadedCTFont as NSFont
+        let result = NerdFont.cascade(base, size: size, families: fallbackFontNames)
 
         cacheLock.lock()
         fontCache[cacheKey] = result

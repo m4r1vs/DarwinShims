@@ -1,5 +1,6 @@
-import Foundation
 import Darwin
+import Foundation
+import ShimsCore
 
 public final class StatusBarManager {
     public static let shared = StatusBarManager()
@@ -13,10 +14,7 @@ public final class StatusBarManager {
     private init() {}
 
     public var configFilePath: String {
-        if let envPath = ProcessInfo.processInfo.environment["MENUBAR_COMPAT_CONFIG"], !envPath.isEmpty {
-            return envPath
-        }
-        return NSHomeDirectory() + "/.config/menubar-compat/config.json"
+        ShimPaths.menubarConfig
     }
 
     public func start() {

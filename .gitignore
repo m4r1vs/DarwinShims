@@ -1,0 +1,10 @@
+.build/
+.swiftpm/
+build/
+DerivedData/
+xcuserdata/
+__pycache__/
+.DS_Store
+.direnv/
+result
+result-*
