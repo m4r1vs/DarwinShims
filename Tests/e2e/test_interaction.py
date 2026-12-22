@@ -18,9 +18,9 @@ from pathlib import Path
 
 # Add tests directory to sys.path to import test harness
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_rofi_e2e import RofiE2EBaseTest, send_test_ipc, TEST_SOCK_PATH, DEFAULT_SOCK_PATH
+from test_rofi import RofiE2EBaseTest, send_test_ipc, TEST_SOCK_PATH, DEFAULT_SOCK_PATH
 
-class TestIssueFixes(RofiE2EBaseTest):
+class TestInteraction(RofiE2EBaseTest):
     """Test suite covering the 5 user issue fixes."""
 
     def test_1_grid_vim_row_navigation(self):

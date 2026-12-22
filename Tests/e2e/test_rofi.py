@@ -11,11 +11,11 @@ Tiers:
   - Tier 4: Real-World Application Scenarios (simulation of NixConfig Rofi workflows)
 
 Usage:
-  python3 test_rofi_e2e.py                  # Auto-detects live binary or runs self-test
-  python3 test_rofi_e2e.py --self-test       # Explicit self-test with built-in mock daemon
-  python3 test_rofi_e2e.py --live            # Run against the built app
-  python3 test_rofi_e2e.py --tier 1          # Run specific tier (1, 2, 3, 4, or all)
-  python3 test_rofi_e2e.py --rofi-bin /path  # Explicit path to rofi binary
+  python3 test_rofi.py                  # Auto-detects live binary or runs self-test
+  python3 test_rofi.py --self-test       # Explicit self-test with built-in mock daemon
+  python3 test_rofi.py --live            # Run against the built app
+  python3 test_rofi.py --tier 1          # Run specific tier (1, 2, 3, 4, or all)
+  python3 test_rofi.py --rofi-bin /path  # Explicit path to rofi binary
 """
 
 import argparse

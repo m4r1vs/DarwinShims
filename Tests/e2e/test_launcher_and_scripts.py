@@ -25,13 +25,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
-from test_rofi_e2e import DEFAULT_SOCK_PATH, send_test_ipc
+from test_rofi import DEFAULT_SOCK_PATH, send_test_ipc
 
 def resolve_rofi_bin() -> Path:
     return Path(os.getenv("ROFI_BIN") or harness.ROFI_BIN)
 
 
-class TestNewDarwinShimsFeatures(unittest.TestCase):
+class TestLauncherAndScripts(unittest.TestCase):
     rofi_bin: Path
     sock_path: str = DEFAULT_SOCK_PATH
 

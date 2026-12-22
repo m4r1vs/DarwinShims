@@ -44,7 +44,7 @@ def send_test_ipc(payload):
         return recv_ipc_message(s)
 
 
-class TestEmpiricalM2VimNavigation(unittest.TestCase):
+class TestNavigation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Kill any running instance and start fresh DarwinShims daemon

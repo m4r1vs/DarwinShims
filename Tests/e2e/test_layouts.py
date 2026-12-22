@@ -80,7 +80,7 @@ def ensure_daemon_running():
     raise RuntimeError("Failed to start and verify DarwinShims daemon")
 
 
-class TestEmpiricalM3Challenger2(unittest.TestCase):
+class TestLayouts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         ensure_daemon_running()

@@ -51,7 +51,7 @@ def send_test_ipc(payload):
 
 import json
 
-class TestMilestone2(unittest.TestCase):
+class TestFontsAndKeys(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Kill any stale daemon and launch fresh

@@ -39,12 +39,12 @@ These open pickers and take the keyboard focus. Ask before running them on a Mac
 
 ```sh
 scripts/bundle.sh
-python3 Tests/e2e/test_rofi_e2e.py --live       # and the other files in Tests/e2e
+python3 Tests/e2e/test_rofi.py --live       # and the other files in Tests/e2e
 DARWIN_SHIMS_UI_TESTS=1 DARWIN_SHIMS_STATE_DIR=$(mktemp -d) \
   scripts/swift.sh test --disable-sandbox --filter KeyHandlingTests
 ```
 
-`test_rofi_e2e.py --self-test` tests the harness against a mock and stays off the screen.
+`test_rofi.py --self-test` tests the harness against a mock and stays off the screen.
 
 ### Running beside the installed app
 
