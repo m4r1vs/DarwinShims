@@ -1,0 +1,135 @@
+# DarwinShims
+
+Native macOS stand-ins for the desktop tools of a Linux setup, so the same scripts and config work on both.
+
+- **A picker that speaks rofi.** `rofi -dmenu`, script modes, `drun`, `combi` and `ssh`, drawn in Liquid Glass. It also has modes that rofi lacks: clipboard history and a search through the menus of the current app.
+- **Waybar modules in the menu bar.** Status items driven by the same scripts, signals and JSON.
+- **Small tools** that macOS has no command for: pick a color, lock at once, switch the display's reference mode, read screen insets, set the wallpaper on every Space.
+
+It is one resident app, `DarwinShims.app`, and one command, `darwin-shims`. It was written for [my Nix config](https://github.com/m4r1vs/NixConfig), but only needs two JSON files.
+
+![The picker showing launcher entries](docs/picker.png)
+
+## Install
+
+You need macOS 27 on Apple silicon and Xcode 27.
+
+**With Nix**, as a flake input:
+
+```nix
+inputs.darwin-shims.url = "github:m4r1vs/DarwinShims";
+# darwin-shims.packages.aarch64-darwin.default has
+#   Applications/DarwinShims.app, bin/darwin-shims and bin/rofi
+```
+
+Run `Applications/DarwinShims.app/Contents/MacOS/DarwinShims` as a launchd agent with `KeepAlive`. [This module](https://github.com/m4r1vs/NixConfig/blob/main/home-manager/modules/darwin-shims.nix) does that for home-manager.
+
+**Without Nix**, `scripts/bundle.sh` builds the same tree into `build/`.
+
+If the app is not running, the commands that need it start it.
+
+### Permissions
+
+| Permission | Needed for | Without it |
+|---|---|---|
+| Accessibility | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
+| Automation | Launcher entries and scripts that control other apps | macOS asks the first time |
+
+The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch DarwinShims off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `rofi …`, `darwin-shims rofi …` | Opens the picker. See [rofi compatibility](docs/rofi-compatibility.md) |
+| `darwin-shims menubar status` | Prints the menu bar items and their state as JSON |
+| `darwin-shims menubar signal <N>` | Refreshes the items with `"signal": N`, like `pkill -RTMIN+N waybar` |
+| `darwin-shims menubar refresh [id]` | Refreshes one item, or all |
+| `darwin-shims menubar reload` | Reads `menubar.json` again. The app also does so when the file changes |
+| `darwin-shims pick-color` | Shows the system loupe, copies and prints the color as `#rrggbb`. Escape exits with 1 |
+| `darwin-shims lock-screen` | Locks at once, like ⌃⌘Q. `--check` only tests whether it can |
+| `darwin-shims toggle-display-preset <a> <b>` | Switches the built-in XDR display to preset `b`, or back to `a`, and prints the new one |
+| `darwin-shims screen-insets` | Prints what the menu bar and the Dock cover on each screen, as JSON |
+| `darwin-shims set-wallpaper <image>` | Sets the wallpaper on every Space and display, and keeps "Show on all Spaces" on |
+
+Exit status: 0 for success, 1 for failure, 2 for wrong usage. `lock-screen`, `toggle-display-preset` and `set-wallpaper` rely on private macOS interfaces that an update can break. They then exit with 1 and change nothing, so scripts can fall back to something else.
+
+## Configuration
+
+Both files live in `~/.config/darwin-shims/`. Each one switches its part on, and without it that part stays off.
+
+### `launcher.json`
+
+Extra entries for `rofi -show drun` and `-show combi`. **The clipboard history is recorded only while this file exists**, so use `{"entries": []}` if you want just that.
+
+```json
+{
+  "entries": [
+    {
+      "id": "lights",
+      "name": "Manage Lights",
+      "subtitle": "Rooms & Scenes",
+      "keywords": ["hue", "lamp"],
+      "icon": "lightbulb.fill",
+      "exec": ["/path/to/script", "lights"]
+    }
+  ]
+}
+```
+
+`name` and `exec` are required. `icon` is an SF Symbol or an image path, `keywords` are found by the search but not shown. `exec` is run directly, not through a shell.
+
+### `menubar.json`
+
+Waybar's format for custom modules, plus `modules` for the order:
+
+```json
+{
+  "modules": ["custom/vpn"],
+  "custom/vpn": {
+    "exec": "vpn-status --json",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 10,
+    "on-click": "vpn-toggle",
+    "on-click-label": "Disconnect",
+    "sf-symbol": "network.badge.shield.half.filled"
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `exec` | Shell command that prints the state. Empty text hides the item |
+| `return-type` | `json` for `{"text", "tooltip", "class", "alt"}`; otherwise the first line is the text and the rest the tooltip |
+| `interval`, `signal` | When to run `exec` again: every N seconds, on `menubar signal N` |
+| `format` | Text with `{}` or `{text}`, and `{alt}` |
+| `tooltip` | `false` hides the tooltip. It is shown as the item's menu |
+| `on-click`, `on-click-right` | Commands offered in the menu |
+| `on-click-label`, `on-click-right-label` | Their titles (not in Waybar) |
+| `sf-symbol` | Icon shown instead of the text (not in Waybar) |
+
+### Environment variables
+
+| Variable | Default |
+|---|---|
+| `DARWIN_SHIMS_SOCKET` | `/tmp/darwin-shims-$UID.sock` |
+| `DARWIN_SHIMS_LAUNCHER_CONFIG` | `~/.config/darwin-shims/launcher.json` |
+| `DARWIN_SHIMS_MENUBAR_CONFIG` | `~/.config/darwin-shims/menubar.json` |
+| `DARWIN_SHIMS_STATE_DIR` | `~/Library/Application Support/DarwinShims` (clipboard history and pins, readable only by you) |
+| `DARWIN_SHIMS_APP` | The app beside the command, then `/Applications` and `~/Applications` |
+
+## Troubleshooting
+
+- **Pasting or the menu search stopped after an update.** Renew the Accessibility grant, see [Permissions](#permissions).
+- **A menu bar item is missing.** `darwin-shims menubar status` shows its last output. Empty `text` hides it. Commands run with a short `PATH`, so use absolute paths if a tool is not found.
+- **"Could not connect to DarwinShims".** The app did not start. Run its binary in a terminal to see why.
+- **Is it running twice?** It cannot be: a new instance asks the old one to quit.
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for the structure, the commands and the rules, and [docs/protocol.md](docs/protocol.md) for the socket protocol.
+
+## License
+
+The code is under the [MIT license](LICENSE). The bundled typeface [Reforma](https://pampatype.com) is © 2018 Universidad Nacional de Córdoba, designed by Alejandro Lo Celso (PampaType), and distributed unmodified under [CC BY-ND 4.0](Resources/Fonts/LICENSE.md).
