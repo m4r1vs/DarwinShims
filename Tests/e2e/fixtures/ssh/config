@@ -1,0 +1,9 @@
+Host server1
+    HostName 192.168.1.10
+    User admin
+
+Host server2.example.com
+    User dev
+
+Host *
+    ForwardAgent yes
