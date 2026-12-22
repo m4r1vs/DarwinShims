@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-RofiDarwin Comprehensive End-to-End (E2E) Test Suite & Test Infrastructure
+DarwinShims Comprehensive End-to-End (E2E) Test Suite & Test Infrastructure
 ==========================================================================
-4-Tier Test Suite for RofiDarwin (macOS-native rofi replacement).
+4-Tier Test Suite for DarwinShims (macOS-native rofi replacement).
 
 Tiers:
   - Tier 1: Feature Coverage (isolated functional capabilities)
@@ -13,7 +13,7 @@ Tiers:
 Usage:
   python3 test_rofi_e2e.py                  # Auto-detects live binary or runs self-test
   python3 test_rofi_e2e.py --self-test       # Explicit self-test with built-in mock daemon
-  python3 test_rofi_e2e.py --live            # Run against live RofiDarwin binary/daemon
+  python3 test_rofi_e2e.py --live            # Run against the built app
   python3 test_rofi_e2e.py --tier 1          # Run specific tier (1, 2, 3, 4, or all)
   python3 test_rofi_e2e.py --rofi-bin /path  # Explicit path to rofi binary
 """
@@ -40,18 +40,14 @@ from typing import Any, Dict, List, Optional, Tuple
 # Configuration & Global Constants
 # -----------------------------------------------------------------------------
 
-DEFAULT_SOCK_DIR = "/tmp"
-DEFAULT_SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-TEST_SOCK_PATH = f"/tmp/rofi-test-{os.getuid()}.sock"
+import harness
+
+DEFAULT_SOCK_PATH = harness.SOCK_PATH
+TEST_SOCK_PATH = f"/tmp/darwin-shims-mock-{os.getuid()}.sock"
 MOCKS_DIR = Path(__file__).resolve().parent / "mocks"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
-CANDIDATE_ROFI_PATHS = [
-    Path("/Users/mn/Projects/RofiDarwin/build/rofi"),
-    Path("/Users/mn/Projects/RofiDarwin/result/bin/rofi"),
-    Path("/Users/mn/Projects/RofiDarwin/CLI/rofi"),
-    Path(shutil.which("rofi") or "/nonexistent"),
-]
+CANDIDATE_ROFI_PATHS = [harness.ROFI_BIN]
 
 # -----------------------------------------------------------------------------
 # IPC Protocol Utilities
@@ -59,7 +55,7 @@ CANDIDATE_ROFI_PATHS = [
 
 def encode_ipc_frame(payload: Dict[str, Any]) -> bytes:
     """Encode JSON dict into 4-byte big-endian length-prefixed frame."""
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps({"service": "rofi", **payload}).encode("utf-8")
     return struct.pack(">I", len(data)) + data
 
 def decode_ipc_frame(sock: socket.socket, timeout: float = 5.0) -> Optional[Dict[str, Any]]:
@@ -106,7 +102,7 @@ def send_test_ipc(sock_path: str, command: str, **kwargs) -> Optional[Dict[str, 
 
 class MockRofiDaemon:
     """
-    Protocol-compliant mock RofiDarwin daemon for headless testing, protocol
+    Protocol-compliant mock DarwinShims daemon for headless testing, protocol
     verification, and standalone test suite self-checking.
     """
     def __init__(self, sock_path: str = TEST_SOCK_PATH):
@@ -686,7 +682,8 @@ class RofiE2EBaseTest(unittest.TestCase):
                     cls.rofi_bin = cand
                     break
 
-        if cls.use_live_daemon and os.path.exists(DEFAULT_SOCK_PATH):
+        if cls.use_live_daemon:
+            harness.start_daemon()
             cls.sock_path = DEFAULT_SOCK_PATH
         else:
             cls.sock_path = TEST_SOCK_PATH
@@ -1796,10 +1793,10 @@ def build_test_suite(tier: str = "all") -> unittest.TestSuite:
     return suite
 
 def main():
-    parser = argparse.ArgumentParser(description="RofiDarwin 4-Tier Automated E2E Test Suite")
+    parser = argparse.ArgumentParser(description="DarwinShims 4-Tier Automated E2E Test Suite")
     parser.add_argument("--tier", default="all", help="Test tier to run: 1, 2, 3, 4, or all (default: all)")
     parser.add_argument("--rofi-bin", default=None, help="Path to rofi companion CLI binary")
-    parser.add_argument("--live", action="store_true", help="Force live execution against running RofiDarwin.app")
+    parser.add_argument("--live", action="store_true", help="Test the built app instead of the mock daemon")
     parser.add_argument("--self-test", action="store_true", help="Run self-test with built-in mock daemon")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose test runner output")
     args = parser.parse_args()
@@ -1818,7 +1815,7 @@ def main():
     verbosity = 2 if args.verbose else 1
     
     print("=" * 70)
-    print("RofiDarwin E2E Automated Test Suite (4-Tier Verification)")
+    print("DarwinShims E2E Automated Test Suite (4-Tier Verification)")
     print(f"Tier selection: {args.tier.upper()}")
     print(f"Mode: {'LIVE DAEMON' if RofiE2EBaseTest.use_live_daemon else 'TEST HARNESS / SELF-TEST'}")
     if RofiE2EBaseTest.rofi_bin:

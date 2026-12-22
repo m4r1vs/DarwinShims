@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test Suite for RofiDarwin UX & Interaction Fixes
+Test Suite for DarwinShims UX & Interaction Fixes
 ================================================
 Validates the 5 fixes:
 1. Grid-view Vim & Arrow navigation (ctrl/alt-j down a row, ctrl/alt-k up a row, ctrl/alt-h left, ctrl/alt-l right)

@@ -16,11 +16,18 @@ enum Daemon {
     private static func launch() {
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        // `open` starts the app without our environment. With an override set,
+        // a new instance has to run beside one that uses the default paths
+        let overrides = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("DARWIN_SHIMS_") }
+        var arguments = ["-g"]
+        if !overrides.isEmpty { arguments.append("-n") }
+        for (name, value) in overrides { arguments += ["--env", "\(name)=\(value)"] }
         if let app = appCandidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
-            open.arguments = ["-g", app]
+            arguments.append(app)
         } else {
-            open.arguments = ["-g", "-a", ShimPaths.appName]
+            arguments += ["-a", ShimPaths.appName]
         }
+        open.arguments = arguments
         try? open.run()
     }
 

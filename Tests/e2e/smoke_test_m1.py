@@ -8,17 +8,14 @@ import subprocess
 import sys
 import time
 
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-ROFI_BIN = "/Users/mn/Projects/RofiDarwin/build/rofi"
-APP_PATH = "/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app"
-
-os.environ["ROFI_DARWIN_APP"] = APP_PATH
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 
 def send_test_ipc(payload):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(2.0)
         s.connect(SOCK_PATH)
-        data = json.dumps(payload).encode('utf-8')
+        data = json.dumps({"service": "rofi", **payload}).encode('utf-8')
         s.sendall(struct.pack('>I', len(data)) + data)
         raw_len = s.recv(4)
         if not raw_len or len(raw_len) < 4:
@@ -32,14 +29,8 @@ def send_test_ipc(payload):
             payload_data += chunk
         return json.loads(payload_data.decode('utf-8'))
 
-def kill_daemon():
-    subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-    if os.path.exists(SOCK_PATH):
-        try:
-            os.unlink(SOCK_PATH)
-        except OSError:
-            pass
-    time.sleep(0.5)
+kill_daemon = harness.kill_daemon
+
 
 def get_output(p):
     stdout = p.stdout.read()

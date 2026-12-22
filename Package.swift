@@ -1,5 +1,6 @@
 // swift-tools-version: 6.2
 
+import Foundation
 import PackageDescription
 
 /// What Xcode calls "approachable concurrency", plus explicit member imports.
@@ -34,9 +35,15 @@ let package = Package(
             swiftSettings: mainActor
         ),
         .executableTarget(name: "darwin-shims", dependencies: ["ShimsCore"], swiftSettings: common),
+    ]
+)
+
+// The Nix package leaves the tests out, so that editing one builds no new app
+if FileManager.default.fileExists(atPath: Context.packageDirectory + "/Tests") {
+    package.targets += [
         .testTarget(name: "ShimsCoreTests", dependencies: ["ShimsCore"], swiftSettings: common),
         .testTarget(name: "RofiFeatureTests", dependencies: ["RofiFeature"], swiftSettings: mainActor),
         .testTarget(name: "MenubarFeatureTests", dependencies: ["MenubarFeature"], swiftSettings: mainActor),
         .testTarget(name: "CLITests", dependencies: ["darwin-shims"], swiftSettings: common),
     ]
-)
+}

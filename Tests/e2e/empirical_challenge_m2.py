@@ -15,12 +15,11 @@ import unittest
 import json
 from pathlib import Path
 
-APP_PATH = Path("/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app")
-ROFI_BIN = Path("/Users/mn/Projects/RofiDarwin/build/rofi")
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 
 def send_ipc_message(sock, payload):
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps({"service": "rofi", **payload}).encode("utf-8")
     sock.sendall(struct.pack(">I", len(data)) + data)
 
 def recv_ipc_message(sock, timeout=3.0):
@@ -48,16 +47,11 @@ def send_test_ipc(payload):
 class TestEmpiricalM2VimNavigation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Kill any running instance and start fresh RofiDarwin daemon
-        subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-        if os.path.exists(SOCK_PATH):
-            try:
-                os.unlink(SOCK_PATH)
-            except OSError:
-                pass
+        # Kill any running instance and start fresh DarwinShims daemon
+        harness.kill_daemon()
         time.sleep(0.3)
 
-        subprocess.run(["open", "-g", str(APP_PATH)])
+        harness.start_daemon()
         t0 = time.time()
         ready = False
         while time.time() - t0 < 5.0:
@@ -71,16 +65,11 @@ class TestEmpiricalM2VimNavigation(unittest.TestCase):
                     pass
             time.sleep(0.05)
         if not ready:
-            raise RuntimeError("Failed to launch RofiDarwin daemon within 5 seconds")
+            raise RuntimeError("Failed to launch DarwinShims daemon within 5 seconds")
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-        if os.path.exists(SOCK_PATH):
-            try:
-                os.unlink(SOCK_PATH)
-            except OSError:
-                pass
+        harness.kill_daemon()
 
     def setUp(self):
         # Dismiss any open session before each test

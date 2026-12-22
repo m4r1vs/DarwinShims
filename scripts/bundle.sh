@@ -11,7 +11,9 @@ scratch=${SCRATCH_PATH:-$root/.build}
 unset LD CC CXX DEVELOPER_DIR SDKROOT MACOSX_DEPLOYMENT_TARGET NIX_LDFLAGS NIX_CFLAGS_COMPILE
 export PATH="/usr/bin:/usr/sbin:/bin:/sbin:$PATH"
 
-build=(/usr/bin/swift build -c release --disable-sandbox --package-path "$root" --scratch-path "$scratch")
+# -S leaves out the debug map. It holds absolute paths, so the same app would get
+# another signature in every build directory and lose its Accessibility grant.
+build=(/usr/bin/swift build -c release --disable-sandbox -Xlinker -S --package-path "$root" --scratch-path "$scratch")
 "${build[@]}"
 bin=$("${build[@]}" --show-bin-path)
 

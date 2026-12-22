@@ -21,30 +21,15 @@ import subprocess
 import sys
 import time
 
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-ROFI_BIN = "/Users/mn/Projects/RofiDarwin/build/rofi"
-APP_PATH = "/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app"
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 INFO_PLIST_PATH = os.path.join(APP_PATH, "Contents", "Info.plist")
 
-os.environ["ROFI_DARWIN_APP"] = APP_PATH
+kill_daemon = harness.kill_daemon
 
-def kill_daemon():
-    subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    t0 = time.time()
-    while time.time() - t0 < 2.0:
-        res = subprocess.run(["pgrep", "-x", "RofiDarwin"], capture_output=True)
-        if res.returncode != 0:
-            break
-        time.sleep(0.05)
-    if os.path.exists(SOCK_PATH):
-        try:
-            os.unlink(SOCK_PATH)
-        except OSError:
-            pass
-    time.sleep(0.15)
 
 def send_ipc_frame(sock, payload):
-    data = json.dumps(payload).encode('utf-8')
+    data = json.dumps({"service": "rofi", **payload}).encode('utf-8')
     frame = struct.pack('>I', len(data)) + data
     sock.sendall(frame)
 
@@ -100,7 +85,7 @@ def verify_dock_invisibility():
     
     # 2. Start daemon if not running
     if not os.path.exists(SOCK_PATH):
-        subprocess.run(["/usr/bin/open", "-g", APP_PATH], check=True)
+        harness.start_daemon()
         time.sleep(0.5)
     
     # 3. Check AppKit activation policy via Swift
@@ -112,7 +97,7 @@ def verify_dock_invisibility():
     swift_script = """
     import AppKit
     for app in NSWorkspace.shared.runningApplications {
-        if app.bundleIdentifier == "dev.niveri.RofiDarwin" {
+        if app.bundleIdentifier == "dev.niveri.DarwinShims" {
             let isAcc = (app.activationPolicy == .accessory)
             let isReg = (app.activationPolicy == .regular)
             print("SWIFT_POLICY_ACCESSORY=\\(isAcc)")
@@ -133,10 +118,10 @@ def verify_dock_invisibility():
     ascript = """
     tell application "System Events"
         set dockApps to name of every application process whose background only is false
-        set dockContainsRofi to (dockApps contains "RofiDarwin")
+        set dockContainsRofi to (dockApps contains "DarwinShims")
         set dockList to list 1 of process "Dock"
         set dockTileNames to name of UI elements of dockList
-        set tileContainsRofi to (dockTileNames contains "RofiDarwin")
+        set tileContainsRofi to (dockTileNames contains "DarwinShims")
         return {dockContainsRofi, tileContainsRofi}
     end tell
     """
@@ -145,8 +130,8 @@ def verify_dock_invisibility():
     # Format returned is "false, false"
     parts = [p.strip() for p in as_res.stdout.strip().split(",")]
     assert len(parts) == 2, f"Unexpected AppleScript output: {as_res.stdout}"
-    assert parts[0].lower() == "false", f"RofiDarwin was found in Dock application processes: {as_res.stdout}"
-    assert parts[1].lower() == "false", f"RofiDarwin was found in Dock UI tiles: {as_res.stdout}"
+    assert parts[0].lower() == "false", f"DarwinShims was found in Dock application processes: {as_res.stdout}"
+    assert parts[1].lower() == "false", f"DarwinShims was found in Dock UI tiles: {as_res.stdout}"
     
     print("✓ DOCK INVISIBILITY PASSED: LSUIElement=true, ActivationPolicy=.accessory, zero dock tiles.\n")
 
@@ -202,7 +187,7 @@ def benchmark_warm_starts(runs=25):
     
     # Ensure daemon is running warm
     if not os.path.exists(SOCK_PATH):
-        subprocess.run(["/usr/bin/open", "-g", APP_PATH], check=True)
+        harness.start_daemon()
         time.sleep(0.5)
         
     warm_latencies_cli = []

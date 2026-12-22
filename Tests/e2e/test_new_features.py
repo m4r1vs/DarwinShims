@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-RofiDarwin Live E2E Tests for New Improvements
+DarwinShims Live E2E Tests for New Improvements
 ==============================================
-Verifies against the real compiled `RofiDarwin.app` daemon and `rofi` CLI binary:
+Verifies against the real compiled `DarwinShims.app` daemon and `rofi` CLI binary:
 1. >100KB multi-byte UTF-8 emoji stdin streaming & exact `-format i` indexing
 2. Chunked slow pipe with multi-byte UTF-8 split mid-character + trailing line without newline
 3. Complete script mode protocol: ROFI_RETV (0/1/2), ROFI_INFO, ROFI_DATA,
@@ -24,35 +24,21 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import harness
 from test_rofi_e2e import DEFAULT_SOCK_PATH, send_test_ipc
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-RESULT_ROFI_BIN = ROOT_DIR / "result" / "bin" / "rofi"
-BUILD_ROFI_BIN = ROOT_DIR / "build" / "rofi"
-
-
 def resolve_rofi_bin() -> Path:
-    env_bin = os.getenv("ROFI_BIN")
-    if env_bin and Path(env_bin).exists():
-        return Path(env_bin)
-    if RESULT_ROFI_BIN.exists():
-        return RESULT_ROFI_BIN
-    if BUILD_ROFI_BIN.exists():
-        return BUILD_ROFI_BIN
-    raise RuntimeError("Could not find compiled rofi binary")
+    return Path(os.getenv("ROFI_BIN") or harness.ROFI_BIN)
 
 
-class TestNewRofiDarwinFeatures(unittest.TestCase):
+class TestNewDarwinShimsFeatures(unittest.TestCase):
     rofi_bin: Path
     sock_path: str = DEFAULT_SOCK_PATH
 
     @classmethod
     def setUpClass(cls):
         cls.rofi_bin = resolve_rofi_bin()
-        if not os.path.exists(cls.sock_path):
-            raise RuntimeError(
-                f"Live daemon socket {cls.sock_path} not found. Start RofiDarwin.app first."
-            )
+        harness.start_daemon()
 
     def setUp(self):
         self.procs = []
@@ -303,7 +289,7 @@ elif retv == 2 and data == "room:office" and arg == "45%":
             )
 
             env = dict(os.environ)
-            env["ROFI_DARWIN_ENTRIES_PATH"] = str(entries_path)
+            env["DARWIN_SHIMS_LAUNCHER_CONFIG"] = str(entries_path)
 
             p = subprocess.Popen(
                 [str(self.rofi_bin), "-show", "drun"],
@@ -316,7 +302,7 @@ elif retv == 2 and data == "room:office" and arg == "45%":
             st = self.wait_for_open(min_items=1, timeout=3.0)
             items = st.get("items", [])
             self.assertIn("Zzz Custom Test Action", items)
-            self.assertNotIn("RofiDarwin", items, "LSUIElement RofiDarwin.app must be hidden")
+            self.assertNotIn("DarwinShims", items, "LSUIElement DarwinShims.app must be hidden")
 
             # Search by keyword in meta
             send_test_ipc(self.sock_path, "type_text", text="uniquekeyword99")
@@ -377,7 +363,7 @@ elif retv == 2 and data == "room:office" and arg == "45%":
             )
 
             env = dict(os.environ)
-            env["ROFI_DARWIN_ENTRIES_PATH"] = str(entries_path)
+            env["DARWIN_SHIMS_LAUNCHER_CONFIG"] = str(entries_path)
 
             p = subprocess.Popen(
                 [str(self.rofi_bin), "-combi-modi", "search:/usr/bin/true,drun", "-show", "combi"],

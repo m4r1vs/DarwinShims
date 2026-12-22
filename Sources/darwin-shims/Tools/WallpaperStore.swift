@@ -26,10 +26,25 @@ struct WallpaperStore {
         try Self.binaryPlist(root)
     }
 
+    /// `URL` would decompose umlauts and keep some reserved characters, but the
+    /// store is compared with this string later, so keep the bytes of the path.
+    static func fileURL(_ path: String) -> String {
+        "file://" + path.utf8.map { byte in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                 UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: "/"), UInt8(ascii: "_"), UInt8(ascii: "."), UInt8(ascii: "-"), UInt8(ascii: "~"):
+                return String(UnicodeScalar(byte))
+            default:
+                return String(format: "%%%02X", byte)
+            }
+        }.joined()
+    }
+
     /// The same store with `image` on every Space and display. Placement, color
     /// and screen saver settings are kept.
-    func showingEverywhere(_ image: URL, now: Date) throws -> WallpaperStore {
-        let configuration: [String: Any] = ["type": "imageFile", "url": ["relative": image.absoluteString]]
+    func showingEverywhere(_ image: String, now: Date) throws -> WallpaperStore {
+        let configuration: [String: Any] = ["type": "imageFile", "url": ["relative": Self.fileURL(image)]]
         let choice: [String: Any] = [
             "Configuration": try Self.binaryPlist(configuration),
             "Files": [Any](),
@@ -55,8 +70,8 @@ struct WallpaperStore {
     }
 
     /// Whether `image` is set for all Spaces and nothing overrides it.
-    func shows(_ image: URL) -> Bool {
-        Self.imageURL(of: Self.desktopChoice(root["AllSpacesAndDisplays"])) == image.absoluteString
+    func shows(_ image: String) -> Bool {
+        Self.imageURL(of: Self.desktopChoice(root["AllSpacesAndDisplays"])) == Self.fileURL(image)
             && !hasPerSpaceDesktop
     }
 

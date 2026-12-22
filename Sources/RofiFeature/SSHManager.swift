@@ -7,62 +7,40 @@ public final class SSHManager {
     private init() {}
 
     public func loadHosts() -> [RofiItem] {
-        var hosts: [String] = []
-        var seen = Set<String>()
-
-        // 1. Parse ~/.ssh/config
-        let configPath = NSHomeDirectory() + "/.ssh/config"
-        if let configContent = try? String(contentsOfFile: configPath, encoding: .utf8) {
-            let lines = configContent.components(separatedBy: "\n")
-            for line in lines {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.lowercased().hasPrefix("host ") {
-                    let parts = trimmed.components(separatedBy: .whitespaces)
-                    for token in parts.dropFirst() {
-                        let h = token.trimmingCharacters(in: .whitespaces)
-                        if !h.isEmpty && !h.contains("*") && !h.contains("?") && !h.hasPrefix("#") {
-                            if seen.insert(h).inserted {
-                                hosts.append(h)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Parse ~/.ssh/known_hosts
-        let knownHostsPath = NSHomeDirectory() + "/.ssh/known_hosts"
-        if let knownContent = try? String(contentsOfFile: knownHostsPath, encoding: .utf8) {
-            let lines = knownContent.components(separatedBy: "\n")
-            for line in lines {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), !trimmed.hasPrefix("|1|") else { continue }
-                if let hostPart = trimmed.components(separatedBy: .whitespaces).first {
-                    let entries = hostPart.components(separatedBy: ",")
-                    for entry in entries {
-                        var cleaned = entry.trimmingCharacters(in: .whitespaces)
-                        if cleaned.hasPrefix("[") && cleaned.contains("]") {
-                            if let closingBracket = cleaned.firstIndex(of: "]") {
-                                cleaned = String(cleaned[cleaned.index(after: cleaned.startIndex)..<closingBracket])
-                            }
-                        }
-                        if !cleaned.isEmpty && !cleaned.contains("*") && !cleaned.contains("?") {
-                            if seen.insert(cleaned).inserted {
-                                hosts.append(cleaned)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        let directory = NSHomeDirectory() + "/.ssh/"
+        let hosts = Self.hosts(
+            config: (try? String(contentsOfFile: directory + "config", encoding: .utf8)) ?? "",
+            knownHosts: (try? String(contentsOfFile: directory + "known_hosts", encoding: .utf8)) ?? ""
+        )
         return hosts.enumerated().map { index, host in
-            RofiItem(
-                id: index,
-                originalIndex: index,
-                rawLine: host
-            )
+            RofiItem(id: index, originalIndex: index, rawLine: host)
         }
+    }
+
+    /// Host names from ssh's `config` and `known_hosts`, in that order and
+    /// without duplicates. Patterns and hashed entries are left out.
+    static func hosts(config: String, knownHosts: String) -> [String] {
+        var names: [String] = []
+        for line in config.components(separatedBy: "\n") {
+            let words = line.trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces)
+            guard words[0].lowercased() == "host" else { continue }
+            names += words.dropFirst().filter { !$0.hasPrefix("#") }
+        }
+        for line in knownHosts.components(separatedBy: "\n") {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            guard !line.hasPrefix("#"), !line.hasPrefix("|1|"),
+                  let field = line.components(separatedBy: .whitespaces).first else { continue }
+            for name in field.components(separatedBy: ",") {
+                // [host]:port
+                if name.hasPrefix("["), let end = name.firstIndex(of: "]") {
+                    names.append(String(name[name.index(after: name.startIndex)..<end]))
+                } else {
+                    names.append(name)
+                }
+            }
+        }
+        var seen = Set<String>()
+        return names.filter { !$0.isEmpty && !$0.contains("*") && !$0.contains("?") && seen.insert($0).inserted }
     }
 
     public func launchSSH(host: String, env: [String: String]) {

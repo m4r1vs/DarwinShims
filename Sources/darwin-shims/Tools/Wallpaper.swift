@@ -15,10 +15,14 @@ enum Wallpaper {
     private static let timeoutSeconds = 8.0
 
     static func run(path: String) -> Never {
-        let image = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+        guard let resolved = realpath((path as NSString).expandingTildeInPath, nil) else {
+            fail("set-wallpaper: no such file: \(path)", code: 2)
+        }
+        let image = String(cString: resolved)
+        free(resolved)
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: image.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            fail("set-wallpaper: no such file: \(image.path)", code: 2)
+        guard FileManager.default.fileExists(atPath: image, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            fail("set-wallpaper: not a file: \(image)", code: 2)
         }
         guard let original = try? Data(contentsOf: store) else {
             fail("set-wallpaper: missing store: \(store.path)")

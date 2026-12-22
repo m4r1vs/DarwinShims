@@ -31,14 +31,11 @@ import tempfile
 import time
 from pathlib import Path
 
-ROFI_BIN = Path("/Users/mn/Projects/RofiDarwin/build/rofi")
-APP_PATH = Path("/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app")
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-
-os.environ["ROFI_DARWIN_APP"] = str(APP_PATH)
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 
 def send_ipc(msg, timeout=2.0):
-    data = json.dumps(msg).encode("utf-8")
+    data = json.dumps({"service": "rofi", **msg}).encode("utf-8")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(timeout)
         s.connect(SOCK_PATH)
@@ -66,7 +63,7 @@ def ensure_daemon():
                 pass
         time.sleep(0.1)
 
-    subprocess.run(["/usr/bin/open", "-g", str(APP_PATH)])
+    harness.start_daemon()
     t0 = time.time()
     while time.time() - t0 < 5.0:
         if os.path.exists(SOCK_PATH):
@@ -77,7 +74,7 @@ def ensure_daemon():
             except Exception:
                 pass
         time.sleep(0.1)
-    raise RuntimeError("Failed to connect to RofiDarwin daemon at " + SOCK_PATH)
+    raise RuntimeError("Failed to connect to DarwinShims daemon at " + SOCK_PATH)
 
 def dismiss_session():
     try:

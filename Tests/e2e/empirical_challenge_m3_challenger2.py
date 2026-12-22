@@ -21,14 +21,11 @@ import time
 import unittest
 from pathlib import Path
 
-ROFI_BIN = Path("/Users/mn/Projects/RofiDarwin/build/rofi")
-APP_PATH = Path("/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app")
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-
-os.environ["ROFI_DARWIN_APP"] = str(APP_PATH)
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 
 def send_ipc_frame(sock, payload):
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps({"service": "rofi", **payload}).encode("utf-8")
     sock.sendall(struct.pack(">I", len(data)) + data)
 
 def recv_ipc_frame(sock, timeout=3.0):
@@ -66,14 +63,9 @@ def ensure_daemon_running():
             pass
 
     # Otherwise kill stale and launch
-    subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-    if os.path.exists(SOCK_PATH):
-        try:
-            os.unlink(SOCK_PATH)
-        except OSError:
-            pass
+    harness.kill_daemon()
     time.sleep(0.3)
-    subprocess.run(["open", "-g", str(APP_PATH)])
+    harness.start_daemon()
 
     t0 = time.time()
     while time.time() - t0 < 5.0:
@@ -85,7 +77,7 @@ def ensure_daemon_running():
             except Exception:
                 pass
         time.sleep(0.05)
-    raise RuntimeError("Failed to start and verify RofiDarwin daemon")
+    raise RuntimeError("Failed to start and verify DarwinShims daemon")
 
 
 class TestEmpiricalM3Challenger2(unittest.TestCase):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Milestone 2 Automated Verification Test Suite:
-1. Reforma 2018 Font Bundling in RofiDarwin.app/Contents/Resources
+1. Reforma 2018 Font Bundling in DarwinShims.app/Contents/Resources
 2. Font Registration in Process (CTFontManagerRegisterFontsForURL)
 3. CoreText Font Cascade to SFProDisplay Nerd Font
 4. Native Vim Navigation (Row up/down, Page prev/next, Left/right, Return, Escape)
@@ -18,10 +18,9 @@ import time
 import unittest
 from pathlib import Path
 
-ROFI_DARWIN_DIR = Path("/Users/mn/Projects/RofiDarwin")
-APP_PATH = ROFI_DARWIN_DIR / "build" / "RofiDarwin.app"
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 RESOURCES_DIR = APP_PATH / "Contents" / "Resources"
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
 
 EXPECTED_FONTS = [
     "Reforma2018-Blanca.otf",
@@ -36,7 +35,7 @@ def send_test_ipc(payload):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(3.0)
         s.connect(SOCK_PATH)
-        data = json.dumps(payload).encode("utf-8")
+        data = json.dumps({"service": "rofi", **payload}).encode("utf-8")
         s.sendall(struct.pack(">I", len(data)) + data)
         raw_len = s.recv(4)
         if not raw_len or len(raw_len) < 4:
@@ -56,15 +55,10 @@ class TestMilestone2(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Kill any stale daemon and launch fresh
-        subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-        if os.path.exists(SOCK_PATH):
-            try:
-                os.unlink(SOCK_PATH)
-            except OSError:
-                pass
+        harness.kill_daemon()
         time.sleep(0.3)
 
-        subprocess.run(["open", "-g", str(APP_PATH)])
+        harness.start_daemon()
         t0 = time.time()
         while time.time() - t0 < 5.0:
             if os.path.exists(SOCK_PATH):
@@ -78,12 +72,7 @@ class TestMilestone2(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-        if os.path.exists(SOCK_PATH):
-            try:
-                os.unlink(SOCK_PATH)
-            except OSError:
-                pass
+        harness.kill_daemon()
 
     def test_01_bundled_fonts_exist(self):
         """Verify all 6 Reforma 2018 .otf fonts exist in app bundle resources."""
@@ -135,7 +124,7 @@ class TestMilestone2(unittest.TestCase):
                 "cwd": "/tmp",
                 "stdin": "Alpha\nBeta\nGamma\nDelta\n"
             }
-            data = json.dumps(req).encode("utf-8")
+            data = json.dumps({"service": "rofi", **req}).encode("utf-8")
             client_sock.sendall(struct.pack(">I", len(data)) + data)
 
             time.sleep(0.05)
@@ -179,7 +168,7 @@ class TestMilestone2(unittest.TestCase):
                 "cwd": "/tmp",
                 "stdin": items
             }
-            data = json.dumps(req).encode("utf-8")
+            data = json.dumps({"service": "rofi", **req}).encode("utf-8")
             client_sock.sendall(struct.pack(">I", len(data)) + data)
 
             time.sleep(0.05)
@@ -214,7 +203,7 @@ class TestMilestone2(unittest.TestCase):
                 "cwd": "/tmp",
                 "stdin": items
             }
-            data = json.dumps(req).encode("utf-8")
+            data = json.dumps({"service": "rofi", **req}).encode("utf-8")
             client_sock.sendall(struct.pack(">I", len(data)) + data)
 
             time.sleep(0.05)

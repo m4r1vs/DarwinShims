@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Adversarial stress-test suite for RofiDarwin Milestone 1.
+Adversarial stress-test suite for DarwinShims Milestone 1.
 Tests:
 1. Partial frame writes & packet fragmentation
 2. Abrupt client disconnection / close during partial frames
@@ -22,32 +22,12 @@ import sys
 import threading
 import time
 
-SOCK_PATH = f"/tmp/rofi-{os.getuid()}.sock"
-ROFI_BIN = "/Users/mn/Projects/RofiDarwin/build/rofi"
-APP_PATH = "/Users/mn/Projects/RofiDarwin/build/RofiDarwin.app"
+import harness
+from harness import APP_PATH, ROFI_BIN, SOCK_PATH
 
-os.environ["ROFI_DARWIN_APP"] = APP_PATH
+get_daemon_pid = harness.daemon_pid
+kill_daemon = harness.kill_daemon
 
-def get_daemon_pid():
-    res = subprocess.run(["pgrep", "-f", "RofiDarwin.app/Contents/MacOS/RofiDarwin"], capture_output=True, text=True)
-    lines = res.stdout.strip().splitlines()
-    if lines:
-        return int(lines[0])
-    # Fallback to simple pgrep
-    res2 = subprocess.run(["pgrep", "-x", "RofiDarwin"], capture_output=True, text=True)
-    lines2 = res2.stdout.strip().splitlines()
-    if lines2:
-        return int(lines2[0])
-    return None
-
-def kill_daemon():
-    subprocess.run(["killall", "-9", "RofiDarwin"], stderr=subprocess.DEVNULL)
-    if os.path.exists(SOCK_PATH):
-        try:
-            os.unlink(SOCK_PATH)
-        except OSError:
-            pass
-    time.sleep(0.5)
 
 def read_proc_output(p, timeout=2.0):
     stdout = p.stdout.read() if p.stdout else ""
@@ -71,7 +51,7 @@ def ensure_daemon_running():
             pass
 
     # Launch daemon
-    subprocess.run(["open", "-g", APP_PATH])
+    harness.start_daemon()
     t0 = time.time()
     while time.time() - t0 < 5.0:
         if os.path.exists(SOCK_PATH):
@@ -89,11 +69,11 @@ def ensure_daemon_running():
                 except Exception:
                     pass
         time.sleep(0.05)
-    raise RuntimeError("Failed to launch and connect to RofiDarwin daemon")
+    raise RuntimeError("Failed to launch and connect to DarwinShims daemon")
 
 
 def send_frame(sock, payload_dict):
-    data = json.dumps(payload_dict).encode('utf-8')
+    data = json.dumps({"service": "rofi", **payload_dict}).encode('utf-8')
     header = struct.pack('>I', len(data))
     sock.sendall(header + data)
 
@@ -122,7 +102,7 @@ def test_partial_frame_writes():
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(SOCK_PATH)
     
-    payload = json.dumps({"command": "test_action", "action": "get_state"}).encode('utf-8')
+    payload = json.dumps({"service": "rofi", "command": "test_action", "action": "get_state"}).encode('utf-8')
     header = struct.pack('>I', len(payload))
     full_message = header + payload
     
@@ -184,7 +164,7 @@ def test_sigpipe_client_close_before_response():
     for _ in range(10):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SOCK_PATH)
-        payload = json.dumps({"command": "test_action", "action": "get_state"}).encode('utf-8')
+        payload = json.dumps({"service": "rofi", "command": "test_action", "action": "get_state"}).encode('utf-8')
         s.sendall(struct.pack('>I', len(payload)) + payload)
         # Immediate close with RST
         s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
