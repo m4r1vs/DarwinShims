@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ShimsCore
 import Testing
@@ -22,6 +23,27 @@ import Testing
         #expect(bare.interval == nil)
         #expect(bare.format == "{}")
         #expect(bare.tooltip)
+    }
+
+    @Test func imageReplacesTheSymbol() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).svg")
+        try Data("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="72" height="36" viewBox="0 0 2 1">
+          <path d="M0 0H2V1H0Z"/>
+        </svg>
+        """.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let icon = try #require(StatusItemController.loadIcon(
+            ModuleConfig(id: "x", dict: ["image": file.path, "sf-symbol": "bolt"])
+        ))
+        #expect(icon.size == NSSize(width: 36, height: 18))
+        #expect(icon.isTemplate)
+
+        // A missing file must not leave the item without an icon.
+        let missing = ModuleConfig(id: "x", dict: ["image": "/nonexistent.svg", "sf-symbol": "bolt"])
+        #expect(StatusItemController.loadIcon(missing)?.isTemplate == true)
+        #expect(StatusItemController.loadIcon(ModuleConfig(id: "x", dict: [:])) == nil)
     }
 
     @Test func parsesJSONOutput() {

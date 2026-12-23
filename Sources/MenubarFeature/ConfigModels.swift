@@ -13,6 +13,8 @@ public struct ModuleConfig: Equatable {
     public let returnType: String
     public let tooltip: Bool
     public let sfSymbol: String?
+    /// Path of an image file, shown in place of `sfSymbol`.
+    public let image: String?
 
     public init(id: String, dict: [String: Any]) {
         self.id = id
@@ -45,6 +47,7 @@ public struct ModuleConfig: Equatable {
             self.tooltip = true
         }
         self.sfSymbol = (dict["sf-symbol"] as? String) ?? (dict["sfSymbol"] as? String)
+        self.image = dict["image"] as? String
     }
 }
 

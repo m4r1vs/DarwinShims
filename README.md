@@ -134,6 +134,7 @@ Waybar's format for custom modules, plus `modules` for the order:
 | `on-click`, `on-click-right` | Commands offered in the menu |
 | `on-click-label`, `on-click-right-label` | Their titles (not in Waybar) |
 | `sf-symbol` | Icon shown instead of the text (not in Waybar) |
+| `image` | Image file shown instead of the text, 18 points high; only its shape counts (not in Waybar). Falls back to `sf-symbol` |
 
 ### Environment variables
 

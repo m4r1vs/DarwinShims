@@ -7,12 +7,15 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
     private var timer: Timer?
     private let menu = NSMenu()
     private var isRefreshing = false
+    private var icon: NSImage?
+    static let iconHeight: CGFloat = 18
 
     public private(set) var lastOutput = WaybarScriptOutput(text: "")
     public private(set) var lastUpdated: Date?
 
     public init(config: ModuleConfig) {
         self.config = config
+        self.icon = Self.loadIcon(config)
         super.init()
         setupStatusItem()
         startPolling()
@@ -21,6 +24,7 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
     public func updateConfig(_ newConfig: ModuleConfig) {
         let needsTimerReset = (config.interval != newConfig.interval) || (config.exec != newConfig.exec)
         self.config = newConfig
+        icon = Self.loadIcon(newConfig)
         if needsTimerReset {
             startPolling()
         } else {
@@ -92,11 +96,8 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
 
         item.isVisible = true
 
-        if let symbolName = config.sfSymbol,
-           !symbolName.isEmpty,
-           let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: config.id) {
-            img.isTemplate = true
-            button.image = img
+        if let icon {
+            button.image = icon
             button.title = ""
             button.attributedTitle = NSAttributedString(string: "")
         } else {
@@ -110,6 +111,23 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         rebuildMenu(with: output)
+    }
+
+    /// Only the shape of the image counts: macOS colours it to suit the menu bar.
+    static func loadIcon(_ config: ModuleConfig) -> NSImage? {
+        let icon: NSImage
+        if let path = config.image, let image = NSImage(contentsOfFile: path), image.size.height > 0 {
+            image.size = NSSize(width: image.size.width / image.size.height * iconHeight, height: iconHeight)
+            image.accessibilityDescription = config.id
+            icon = image
+        } else if let name = config.sfSymbol, !name.isEmpty,
+                  let symbol = NSImage(systemSymbolName: name, accessibilityDescription: config.id) {
+            icon = symbol
+        } else {
+            return nil
+        }
+        icon.isTemplate = true
+        return icon
     }
 
     private func formatDisplayText(_ output: WaybarScriptOutput) -> String {
