@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFIX = Path(os.environ.get("DARWIN_SHIMS_PREFIX", ROOT / "build")).resolve()
-APP_PATH = PREFIX / "Applications" / "DarwinShims.app"
+APP_PATH = PREFIX / "Applications" / "Nix.app"
 APP_BINARY = APP_PATH / "Contents" / "MacOS" / "DarwinShims"
 CLI = PREFIX / "bin" / "darwin-shims"
 ROFI_BIN = PREFIX / "bin" / "rofi"

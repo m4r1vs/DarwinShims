@@ -2,7 +2,7 @@
 """
 DarwinShims Live E2E Tests for New Improvements
 ==============================================
-Verifies against the real compiled `DarwinShims.app` daemon and `rofi` CLI binary:
+Verifies against the real compiled `Nix.app` daemon and `rofi` CLI binary:
 1. >100KB multi-byte UTF-8 emoji stdin streaming & exact `-format i` indexing
 2. Chunked slow pipe with multi-byte UTF-8 split mid-character + trailing line without newline
 3. Complete script mode protocol: ROFI_RETV (0/1/2), ROFI_INFO, ROFI_DATA,
@@ -302,7 +302,7 @@ elif retv == 2 and data == "room:office" and arg == "45%":
             st = self.wait_for_open(min_items=1, timeout=3.0)
             items = st.get("items", [])
             self.assertIn("Zzz Custom Test Action", items)
-            self.assertNotIn("DarwinShims", items, "LSUIElement DarwinShims.app must be hidden")
+            self.assertNotIn("Nix", items, "LSUIElement Nix.app must be hidden")
 
             # Search by keyword in meta
             send_test_ipc(self.sock_path, "type_text", text="uniquekeyword99")

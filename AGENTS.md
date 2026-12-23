@@ -13,7 +13,7 @@ One Swift package, two programs that share `ShimsCore` and talk over a Unix sock
 | `Sources/RofiFeature/` | The picker. `SessionManager` runs a session, `PickerViewModel` parses arguments, filters and selects, `ScriptRunner` speaks rofi's script protocol; one file per source of entries (`AppDiscovery`, `ClipboardManager`, `MenuBarManager`, `SSHManager`, `ScriptEntryDiscovery`) |
 | `Sources/MenubarFeature/` | Waybar modules as `NSStatusItem`s |
 | `Sources/NotifyFeature/` | Notifications. `NotifyRequest` is what the CLI sends, `NotifyService` talks to `UNUserNotificationCenter` |
-| `Sources/DarwinShims/` | The resident app: starts the services, replaces an older instance |
+| `Sources/DarwinShims/` | The resident app, bundled as `Nix.app`: starts the services, replaces an older instance |
 | `Sources/darwin-shims/` | The CLI, also installed as `rofi`. `Command.swift` parses, `RofiClient`, `MenubarClient` and `NotifyClient` talk to the app, `Tools/` need no app |
 | `Resources/` | `Info.plist`, the fonts and the app icon. After changing `AppIcon.icon`, run `scripts/icon.sh` and commit `Assets.car` and `AppIcon.icns` |
 | `scripts/bundle.sh` | Builds, assembles and signs. The flake runs the same script |
@@ -56,7 +56,7 @@ The installed app may be in use. Never `killall DarwinShims`; give yours its own
 ```sh
 export DARWIN_SHIMS_SOCKET=/tmp/shims-dev.sock DARWIN_SHIMS_STATE_DIR=$(mktemp -d)
 export DARWIN_SHIMS_LAUNCHER_CONFIG=$PWD/launcher.json DARWIN_SHIMS_MENUBAR_CONFIG=$PWD/menubar.json
-build/Applications/DarwinShims.app/Contents/MacOS/DarwinShims &
+build/Applications/Nix.app/Contents/MacOS/DarwinShims &
 build/bin/darwin-shims menubar status
 ```
 

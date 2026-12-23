@@ -2,7 +2,7 @@
 """`darwin-shims notify` against the real Notification Center.
 
 Shows a few banners for some seconds but takes no focus. Needs the notification
-permission for DarwinShims, which the first run asks for. Nobody can click for
+permission for Nix, which the first run asks for. Nobody can click for
 the test, so the answer of a clicked button is covered by the unit tests only.
 """
 
@@ -106,7 +106,7 @@ def main():
     permission = status()["permission"]
     if permission != "granted":
         subprocess.run(notify("Permission"), capture_output=True)
-        print(f"SKIPPED: permission is {permission}, allow notifications for DarwinShims and run again")
+        print(f"SKIPPED: permission is {permission}, allow notifications for Nix and run again")
         return 0
     tests = [replaces_and_stays, transient_expires, waits_until_expiry, replacement_answers_the_first,
              killed_client_takes_it_along, the_last_of_many_wins]

@@ -7,7 +7,7 @@ Native macOS stand-ins for the desktop tools of a Linux setup, so the same scrip
 - **`notify-send` for Notification Center**, with replacing, expiry, pictures and buttons.
 - **Small tools** that macOS has no command for: pick a color, lock at once, switch the display's reference mode, read screen insets, set the wallpaper on every Space.
 
-It is one resident app, `DarwinShims.app`, and one command, `darwin-shims`. It was written for [my Nix config](https://github.com/m4r1vs/NixConfig), but only needs two JSON files.
+It is one resident app, `Nix.app`, and one command, `darwin-shims`. It was written for [my Nix config](https://github.com/m4r1vs/NixConfig), but only needs two JSON files.
 
 ![The picker showing launcher entries](docs/picker.png)
 
@@ -20,10 +20,10 @@ You need macOS 27 on Apple silicon and Xcode 27.
 ```nix
 inputs.darwin-shims.url = "github:m4r1vs/DarwinShims";
 # darwin-shims.packages.aarch64-darwin.default has
-#   Applications/DarwinShims.app, bin/darwin-shims and bin/rofi
+#   Applications/Nix.app, bin/darwin-shims and bin/rofi
 ```
 
-Run `Applications/DarwinShims.app/Contents/MacOS/DarwinShims` as a launchd agent with `KeepAlive`. [This module](https://github.com/m4r1vs/NixConfig/blob/main/home-manager/modules/darwin-shims.nix) does that for home-manager.
+Run `Applications/Nix.app/Contents/MacOS/DarwinShims` as a launchd agent with `KeepAlive`. [This module](https://github.com/m4r1vs/NixConfig/blob/main/home-manager/modules/darwin-shims.nix) does that for home-manager.
 
 **Without Nix**, `scripts/bundle.sh` builds the same tree into `build/`.
 
@@ -31,13 +31,15 @@ If the app is not running, the commands that need it start it.
 
 ### Permissions
 
+macOS lists the app as **Nix**, in System Settings and on notifications.
+
 | Permission | Needed for | Without it |
 |---|---|---|
 | Accessibility | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
 | Notifications | `darwin-shims notify`. macOS asks at the first one | The command exits with 1 |
 | Automation | Launcher entries and scripts that control other apps | macOS asks the first time |
 
-The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch DarwinShims off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
+The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch Nix off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
 
 ## Commands
 
@@ -71,7 +73,7 @@ Exit status: 0 for success, 1 for failure, 2 for wrong usage. `lock-screen`, `to
 | `-w` | Waits until it is closed or expires |
 | `-a` | Groups notifications |
 
-Everything else is accepted and ignored. macOS takes a banner off the screen after about 5 seconds, so a longer `-t` keeps it in Notification Center only. Choose "Persistent" for DarwinShims in System Settings › Notifications to keep banners up. Notifications are silent and respect Focus. Nerd Font icons are left out of the text, because Notification Center cannot draw them.
+Everything else is accepted and ignored. macOS takes a banner off the screen after about 5 seconds, so a longer `-t` keeps it in Notification Center only. Choose "Persistent" for Nix in System Settings › Notifications to keep banners up. Notifications are silent and respect Focus. Nerd Font icons are left out of the text, because Notification Center cannot draw them.
 
 ## Configuration
 
@@ -142,7 +144,7 @@ Waybar's format for custom modules, plus `modules` for the order:
 
 - **Pasting or the menu search stopped after an update.** Renew the Accessibility grant, see [Permissions](#permissions).
 - **A menu bar item is missing.** `darwin-shims menubar status` shows its last output. Empty `text` hides it. Commands run with a short `PATH`, so use absolute paths if a tool is not found.
-- **No notifications.** `darwin-shims notify Test` says why. Check System Settings › Notifications › DarwinShims, and whether a Focus is on.
+- **No notifications.** `darwin-shims notify Test` says why. Check System Settings › Notifications › Nix, and whether a Focus is on.
 - **"Could not connect to DarwinShims".** The app did not start. Run its binary in a terminal to see why.
 - **Is it running twice?** It cannot be: a new instance asks the old one to quit.
 

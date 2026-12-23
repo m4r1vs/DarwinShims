@@ -3,7 +3,10 @@ import Foundation
 /// Every path the app and the CLI share. An environment variable overrides
 /// each one, so a second daemon can run beside the installed one.
 public enum ShimPaths {
-    public static let appName = "DarwinShims"
+    /// The project, and the directory of its state.
+    static let projectName = "DarwinShims"
+    /// What macOS calls the app: the bundle's file name and the names in Info.plist.
+    public static let appName = "Nix"
 
     public static var socket: String {
         override("DARWIN_SHIMS_SOCKET") ?? "/tmp/darwin-shims-\(getuid()).sock"
@@ -24,7 +27,7 @@ public enum ShimPaths {
         if let path = override("DARWIN_SHIMS_STATE_DIR") {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
-        return applicationSupport.appendingPathComponent(appName, isDirectory: true)
+        return applicationSupport.appendingPathComponent(projectName, isDirectory: true)
     }
 
     static var configDirectory: String {

@@ -160,7 +160,7 @@ public final class SessionManager {
                     RofiItem(
                         id: 0,
                         originalIndex: 0,
-                        rawLine: "Grant Accessibility permission to DarwinShims in System Settings",
+                        rawLine: "Grant Accessibility permission to \"\(ShimPaths.appName)\" in System Settings",
                         subtitle: "Privacy & Security › Accessibility",
                         iconPath: "lock.shield",
                         isNonSelectable: true

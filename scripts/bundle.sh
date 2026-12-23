@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the package and assembles <out>/Applications/DarwinShims.app and <out>/bin.
+# Builds the package and assembles <out>/Applications/Nix.app and <out>/bin.
 # Usage: scripts/bundle.sh [out]   (default: build/)
 set -euo pipefail
 
@@ -17,7 +17,7 @@ build=(/usr/bin/swift build -c release --disable-sandbox -Xlinker -S --package-p
 "${build[@]}"
 bin=$("${build[@]}" --show-bin-path)
 
-app="$out/Applications/DarwinShims.app"
+app="$out/Applications/Nix.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$out/bin"
 cp "$root/Resources/Info.plist" "$app/Contents/Info.plist"

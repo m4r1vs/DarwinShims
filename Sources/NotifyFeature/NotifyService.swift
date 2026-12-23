@@ -83,9 +83,9 @@ public final class NotifyService: NSObject, ShimService {
         case .notDetermined:
             // Not awaited: the user may take minutes, the caller has a fallback
             Task { _ = try? await center.requestAuthorization(options: .alert) }
-            return refuse(client, "Allow notifications for DarwinShims first")
+            return refuse(client, "Allow notifications for \"\(ShimPaths.appName)\" first")
         case .denied:
-            return refuse(client, "Notifications are switched off for DarwinShims")
+            return refuse(client, "Notifications are switched off for \"\(ShimPaths.appName)\"")
         default: break
         }
 
