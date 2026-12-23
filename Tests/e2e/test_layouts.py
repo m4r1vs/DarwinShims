@@ -260,8 +260,8 @@ class TestLayouts(unittest.TestCase):
     # AREA 2: Combi Mode Application Discovery & Search Fallback
     # =========================================================================
 
-    def test_05_combi_mode_app_discovery_and_selection(self):
-        """Verify combi mode discovers real macOS apps and launches upon selection."""
+    def test_05_combi_mode_app_discovery(self):
+        """Verify combi mode discovers real macOS apps once something is typed."""
         mock_search = tempfile.NamedTemporaryFile("w", delete=False, suffix=".sh")
         mock_search.write("#!/bin/sh\nexit 0\n")
         mock_search.close()
@@ -290,12 +290,11 @@ class TestLayouts(unittest.TestCase):
             for it in items[:15]:
                 self.assertFalse(it.endswith(".app"), f"App item '{it}' must not have .app suffix")
 
-            # Select first item and accept
-            sel_text = state.get("selected_text")
-            send_test_ipc({"command": "test_action", "action": "accept"})
-            out, _ = proc.communicate(timeout=2.0)
-            self.assertEqual(proc.returncode, 0)
-            self.assertEqual(out.strip(), sel_text)
+            # Accepting would open the selected app, so only check the selection
+            self.assertEqual(state.get("selected_text"), items[0])
+            send_test_ipc({"command": "test_action", "action": "cancel"})
+            proc.communicate(timeout=2.0)
+            self.assertEqual(proc.returncode, 1)
         finally:
             os.unlink(mock_search.name)
 
