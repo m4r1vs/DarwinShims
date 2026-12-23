@@ -33,6 +33,7 @@ import Testing
               "subtitle": "Philips Hue",
               "keywords": ["hue", "brightness"],
               "icon": "lightbulb",
+              "color": "yellow",
               "exec": ["/bin/echo", "lights"]
             }
           ]
@@ -44,6 +45,15 @@ import Testing
         #expect(scriptItems.count == 2, "Loaded 2 entries from launcher.json")
         #expect(scriptItems[0].subtitle == "Work VPN", "Parsed subtitle")
         #expect(scriptItems[0].iconPath == "network", "Parsed icon")
+        #expect(scriptItems[0].iconColor == .graphite, "No color means graphite")
+        #expect(scriptItems[1].iconColor == .yellow, "Parsed color")
+        #expect(scriptItems[1].withIndex(7).iconColor == .yellow, "Merging with the apps keeps the color")
         #expect(scriptItems[0].scriptExec == ["/bin/echo", "vpn"], "Parsed exec argv")
+    }
+
+    @Test func unknownColorIsGraphite() {
+        #expect(IconColor(name: "Purple") == .purple)
+        #expect(IconColor(name: "octarine") == .graphite)
+        #expect(IconColor(name: nil) == .graphite)
     }
 }

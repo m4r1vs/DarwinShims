@@ -5,21 +5,19 @@ import ImageIO
 public struct PickerRootView: View {
     @ObservedObject var viewModel: PickerViewModel
     @FocusState private var isFieldFocused: Bool
-    @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredIndex: Int? = nil
 
     public init(viewModel: PickerViewModel) {
         self.viewModel = viewModel
     }
 
-    private var glassTint: Color {
-        colorScheme == .dark
-            ? Color(red: 21/255, green: 19/255, blue: 15/255).opacity(0.75)
-            : Color.white.opacity(0.7)
-    }
+    private static let panelRadius: CGFloat = 28
+    /// Rows keep this distance to the panel's edge, and their corners follow its corners
+    private static let rowInset: CGFloat = 10
+    private static let rowShape = RoundedRectangle(cornerRadius: panelRadius - rowInset, style: .continuous)
 
-    private var glassBorder: Color {
-        colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.1)
+    private func highlight(isSelected: Bool, isHovered: Bool) -> Color {
+        isSelected ? .primary.opacity(0.12) : (isHovered ? .primary.opacity(0.05) : .clear)
     }
 
     private var isCollapsedPill: Bool {
@@ -41,13 +39,14 @@ public struct PickerRootView: View {
         VStack(spacing: 0) {
             // Search / Input Bar (56pt tall -> exact pill when cornerRadius = 28)
             HStack(spacing: 12) {
-                Text(viewModel.prompt)
-                    .font(.reformaNegra(size: 14))
-                    .foregroundColor(colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.15))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                if !viewModel.prompt.isEmpty {
+                    Text(viewModel.prompt)
+                        .font(.reformaNegra(size: 14))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.09), in: .capsule)
+                }
 
                 let placeholderText = viewModel.themeConfig.placeholder ?? ""
 
@@ -55,49 +54,43 @@ public struct PickerRootView: View {
                     SecureField(placeholderText, text: $viewModel.searchText)
                         .font(.reformaGris(size: 15))
                         .textFieldStyle(.plain)
-                        .foregroundColor(colorScheme == .dark ? .white : .black)
+                        .foregroundStyle(.primary)
                         .focused($isFieldFocused)
                 } else {
                     TextField(placeholderText, text: $viewModel.searchText)
                         .font(.reformaGris(size: 15))
                         .textFieldStyle(.plain)
-                        .foregroundColor(colorScheme == .dark ? .white : .black)
+                        .foregroundStyle(.primary)
                         .focused($isFieldFocused)
                 }
 
                 if !viewModel.searchText.isEmpty {
                     Button(action: { viewModel.searchText = "" }) {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(colorScheme == .dark ? Color(white: 0.6) : Color(white: 0.4))
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 18)
             .frame(height: 56)
-            .background(colorScheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.02))
 
             // Optional Message Banner (from -mesg or \0message\x1f)
             if let message = viewModel.message, !message.isEmpty, !isCollapsedPill {
-                Divider()
-                    .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-
                 HStack(spacing: 8) {
                     Text(RofiItem.stripMarkupAndIsolates(message))
                         .font(.reformaBlanca(size: 12.5))
-                        .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.75) : Color.black.opacity(0.65))
+                        .foregroundStyle(.secondary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 7)
-                .background(colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.03))
+                .padding(.bottom, 10)
             }
 
             // Results listview (hidden while collapsed into search pill in combi mode)
             if viewModel.themeConfig.listviewEnabled && !isCollapsedPill {
                 Divider()
-                    .background(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08))
 
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -106,14 +99,14 @@ public struct PickerRootView: View {
                                 Spacer().frame(height: 50)
                                 Image(systemName: viewModel.combiSearchScript != nil ? "globe" : "magnifyingglass")
                                     .font(.system(size: 28))
-                                    .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+                                    .foregroundStyle(.tertiary)
                                 Text(
                                     viewModel.combiSearchScript != nil
                                         ? "Press Return to search web for \"\(viewModel.searchText)\""
                                         : "No matching results"
                                 )
                                 .font(.reformaBlanca(size: 13))
-                                .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.45) : Color.black.opacity(0.45))
+                                .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
                                 Spacer()
@@ -139,9 +132,6 @@ public struct PickerRootView: View {
 
                 // Compact footer bar for Emoji Grid showing currently selected emoji's description
                 if viewModel.isEmojiGridMode, !viewModel.filteredItems.isEmpty {
-                    Divider()
-                        .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-
                     HStack(spacing: 8) {
                         if viewModel.filteredItems.indices.contains(viewModel.selectedIndex) {
                             let selected = viewModel.filteredItems[viewModel.selectedIndex]
@@ -150,7 +140,7 @@ public struct PickerRootView: View {
                             if let meta = selected.meta, !meta.isEmpty {
                                 Text(meta)
                                     .font(.reformaBlanca(size: 12.5))
-                                    .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.72) : Color.black.opacity(0.62))
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                             }
@@ -159,21 +149,15 @@ public struct PickerRootView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(colorScheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.02))
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .frame(height: currentPanelHeight, alignment: .top)
-        .glassEffect(
-            .clear.tint(glassTint),
-            in: .rect(cornerRadius: 28)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 28))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28)
-                .stroke(glassBorder, lineWidth: 1)
-        )
+        .glassEffect(.regular, in: .rect(cornerRadius: Self.panelRadius))
+        // Also cuts off the glass's own shadow, which would fill the window's
+        // corners. The panel has one that follows the shape
+        .clipShape(.rect(cornerRadius: Self.panelRadius))
         .animation(
             viewModel.animationsEnabled
                 ? .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.08)
@@ -226,13 +210,7 @@ public struct PickerRootView: View {
 
                     Text(item.displayText)
                         .font(.reformaGris(size: 14))
-                        .foregroundColor(
-                            item.isNonSelectable
-                                ? (colorScheme == .dark ? Color.white.opacity(0.45) : Color.black.opacity(0.42))
-                                : (isSelected
-                                    ? (colorScheme == .dark ? .white : .black)
-                                    : (colorScheme == .dark ? Color(white: 0.88) : Color(white: 0.15)))
-                        )
+                        .foregroundStyle(item.isNonSelectable ? .secondary : .primary)
                         .lineLimit(1)
 
                     Spacer()
@@ -247,7 +225,7 @@ public struct PickerRootView: View {
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.reformaBlanca(size: 12))
-                            .foregroundColor(colorScheme == .dark ? Color(white: 0.58) : Color(white: 0.45))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -255,15 +233,9 @@ public struct PickerRootView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(
-                    item.isNonSelectable
-                        ? Color.clear
-                        : (isSelected
-                            ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
-                            : (hoveredIndex == index
-                                ? (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04))
-                                : Color.clear))
+                    highlight(isSelected: isSelected, isHovered: hoveredIndex == index),
+                    in: Self.rowShape
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
                 .onHover { inside in
                     guard !item.isNonSelectable else { return }
@@ -281,8 +253,7 @@ public struct PickerRootView: View {
                 .id(item.id)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(Self.rowInset)
     }
 
     private func containsPrivateUseGlyph(_ text: String) -> Bool {
@@ -306,7 +277,7 @@ public struct PickerRootView: View {
                 .foregroundColor(
                     isMultiSelected
                         ? .accentColor
-                        : (colorScheme == .dark ? Color.white.opacity(0.35) : Color.black.opacity(0.3))
+                        : .secondary
                 )
         }
     }
@@ -318,13 +289,15 @@ public struct PickerRootView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 24, height: 24)
+        } else if item.isScriptEntry {
+            IconTile(icon: item.iconPath ?? "", color: item.iconColor, size: 24)
         } else if let iconPath = item.iconPath, !iconPath.isEmpty {
             if iconPath.hasPrefix("/") {
                 AsyncThumbnailView(path: iconPath, targetSize: 24)
             } else if NSImage(systemSymbolName: iconPath, accessibilityDescription: nil) != nil {
                 Image(systemName: iconPath)
                     .font(.system(size: 14))
-                    .foregroundColor(colorScheme == .dark ? Color(white: 0.72) : Color(white: 0.42))
+                    .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
             }
             // Omit icon slot for Nerd Font glyphs or unrecognized icon names
@@ -347,23 +320,8 @@ public struct PickerRootView: View {
                     let emojiFontSize = CGFloat(viewModel.themeConfig.elementTextFontSize ?? 28)
                     let tileSize = max(44, emojiFontSize + 18)
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(
-                                isSelected
-                                    ? (colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.11))
-                                    : (hoveredIndex == index
-                                        ? (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05))
-                                        : Color.clear)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(
-                                        isSelected
-                                            ? (colorScheme == .dark ? Color.white.opacity(0.32) : Color.black.opacity(0.20))
-                                            : Color.clear,
-                                        lineWidth: 1
-                                    )
-                            )
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(highlight(isSelected: isSelected, isHovered: hoveredIndex == index))
                         Text(item.displayText)
                             .font(.system(size: emojiFontSize))
                     }
@@ -411,24 +369,19 @@ public struct PickerRootView: View {
                         if viewModel.themeConfig.elementTextEnabled {
                             Text(item.displayText)
                                 .font(.reformaGris(size: 13))
-                                .foregroundColor(
-                                    isSelected
-                                        ? (colorScheme == .dark ? .white : .black)
-                                        : (colorScheme == .dark ? Color(white: 0.85) : Color(white: 0.2))
-                                )
+                                .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .multilineTextAlignment(.center)
                         }
                     }
                     .padding(6)
                     .background(
-                        isSelected && viewModel.themeConfig.iconSize < 100
-                            ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
-                            : (hoveredIndex == index && viewModel.themeConfig.iconSize < 100
-                                ? (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04))
-                                : Color.clear)
+                        // Big thumbnails get an outline instead
+                        iconSize < 100
+                            ? highlight(isSelected: isSelected, isHovered: hoveredIndex == index)
+                            : .clear,
+                        in: .rect(cornerRadius: 12, style: .continuous)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
                     .onHover { inside in
                         guard !item.isNonSelectable else { return }
@@ -456,6 +409,11 @@ public struct PickerRootView: View {
 struct AsyncThumbnailView: View {
     let path: String?
     let targetSize: CGFloat
+    var cornerRadius: CGFloat?
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius ?? (targetSize >= 48 ? 12 : 6))
+    }
 
     @State private var thumbnail: NSImage?
 
@@ -467,11 +425,11 @@ struct AsyncThumbnailView: View {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: targetSize, height: targetSize)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: targetSize >= 48 ? 12 : 6))
+                    .clipShape(shape)
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: targetSize >= 48 ? 12 : 6)
-                        .fill(Color.white.opacity(0.08))
+                    shape
+                        .fill(Color.primary.opacity(0.08))
                     Image(systemName: "photo")
                         .font(.system(size: targetSize * 0.35))
                         .foregroundColor(Color.gray.opacity(0.6))

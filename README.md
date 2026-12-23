@@ -92,13 +92,14 @@ Extra entries for `rofi -show drun` and `-show combi`. **The clipboard history i
       "subtitle": "Rooms & Scenes",
       "keywords": ["hue", "lamp"],
       "icon": "lightbulb.fill",
+      "color": "yellow",
       "exec": ["/path/to/script", "lights"]
     }
   ]
 }
 ```
 
-`name` and `exec` are required. `icon` is an SF Symbol or an image path, `keywords` are found by the search but not shown. `exec` is run directly, not through a shell.
+`name` and `exec` are required. `icon` is an SF Symbol or an image path, drawn as a tile like an app icon. `color` is the tile's: `red`, `orange`, `yellow`, `green`, `mint`, `teal`, `cyan`, `blue`, `indigo`, `purple`, `pink`, `brown`, `gray` or `graphite` (the default). `keywords` are found by the search but not shown. `exec` is run directly, not through a shell.
 
 ### `menubar.json`
 

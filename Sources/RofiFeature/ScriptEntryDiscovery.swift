@@ -11,6 +11,7 @@ nonisolated public struct ScriptEntry: Codable, Sendable {
     public let subtitle: String?
     public let keywords: [String]?
     public let icon: String?
+    public let color: String?
     public let exec: [String]
 }
 
@@ -68,6 +69,7 @@ public final class ScriptEntryDiscovery {
                 scriptExec: entry.exec,
                 subtitle: entry.subtitle,
                 iconPath: entry.icon,
+                iconColor: IconColor(name: entry.color),
                 meta: metaText
             )
         }

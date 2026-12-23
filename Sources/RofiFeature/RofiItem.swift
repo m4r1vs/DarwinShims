@@ -8,6 +8,8 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
     public var displayText: String
     public var subtitle: String?
     public var iconPath: String?
+    /// Of the tile behind a launcher entry's symbol
+    public var iconColor: IconColor
     public var info: String?
     public var meta: String?
     public var metadata: [String: String]
@@ -32,6 +34,7 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
         scriptExec: [String]? = nil,
         subtitle: String? = nil,
         iconPath: String? = nil,
+        iconColor: IconColor = .graphite,
         meta: String? = nil,
         isNonSelectable: Bool = false,
         clipboardEntryId: String? = nil,
@@ -76,6 +79,7 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
         self.metadata = extractedMeta
         self.subtitle = subtitle
         self.iconPath = iconPath ?? extractedMeta["icon"]
+        self.iconColor = iconColor
         self.info = extractedMeta["info"]
         self.meta = meta ?? extractedMeta["meta"]
         self.isNonSelectable = isNonSelectable || (extractedMeta["nonselectable"]?.lowercased() == "true")
@@ -108,6 +112,7 @@ nonisolated public struct RofiItem: Identifiable, Equatable, Sendable {
             scriptExec: scriptExec,
             subtitle: subtitle,
             iconPath: iconPath,
+            iconColor: iconColor,
             meta: meta,
             isNonSelectable: isNonSelectable,
             clipboardEntryId: clipboardEntryId,

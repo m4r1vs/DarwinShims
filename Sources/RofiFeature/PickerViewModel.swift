@@ -8,7 +8,8 @@ public final class PickerViewModel: ObservableObject {
             filterItems()
         }
     }
-    @Published public var prompt: String = "rofi"
+    /// Shown as a label in front of the input. Empty shows none
+    @Published public var prompt: String = ""
     @Published public var message: String? = nil
     @Published public var allItems: [RofiItem] = []
     @Published public var filteredItems: [RofiItem] = []
@@ -85,7 +86,7 @@ public final class PickerViewModel: ObservableObject {
     public init() {}
 
     public func configure(
-        prompt: String = "rofi",
+        prompt: String = "",
         args: [String] = [],
         rawLines: [String] = []
     ) {

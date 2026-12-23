@@ -20,6 +20,16 @@ import Testing
         #expect(vm.filteredItems.map(\.displayText) == ["Zen Browser", "Cozen App", "Another", "My Tool"], "Ranking puts prefix > substring > subtitle > meta")
     }
 
+    @Test func hasNoPromptUnlessAsked() {
+        let vm = PickerViewModel()
+        vm.configure(args: ["-show", "combi"])
+        #expect(vm.prompt.isEmpty)
+        vm.configure(args: ["-dmenu", "-p", "Pick"])
+        #expect(vm.prompt == "Pick")
+        vm.configure(args: ["-dmenu"])
+        #expect(vm.prompt.isEmpty, "The last session's prompt is gone")
+    }
+
     @Test func skipsNonselectableRows() throws {
         let vm = PickerViewModel()
         // Nonselectable skipping
