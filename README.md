@@ -35,11 +35,11 @@ macOS lists the app as **Nix**, in System Settings and on notifications.
 
 | Permission | Needed for | Without it |
 |---|---|---|
-| Accessibility | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
+| Device Control and Data Access ("Accessibility" in other macOS versions) | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
 | Notifications | `darwin-shims notify`. macOS asks at the first one | The command exits with 1 |
 | Automation | Launcher entries and scripts that control other apps | macOS asks the first time |
 
-The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch Nix off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
+The app is signed ad hoc, so macOS ties the first grant to the exact build. After an update that changes the app, remove Nix from that list in System Settings › Privacy & Security with "−" and add it again. To keep the grant, sign the app with a certificate of your own and install it as `/Applications/Nix.app`. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
 
 ## Commands
 
@@ -138,11 +138,11 @@ Waybar's format for custom modules, plus `modules` for the order:
 | `DARWIN_SHIMS_LAUNCHER_CONFIG` | `~/.config/darwin-shims/launcher.json` |
 | `DARWIN_SHIMS_MENUBAR_CONFIG` | `~/.config/darwin-shims/menubar.json` |
 | `DARWIN_SHIMS_STATE_DIR` | `~/Library/Application Support/DarwinShims` (clipboard history and pins, readable only by you) |
-| `DARWIN_SHIMS_APP` | The app beside the command, then `/Applications` and `~/Applications` |
+| `DARWIN_SHIMS_APP` | `/Applications/Nix.app`, then the app beside the command and `~/Applications`. With any of these variables set, the one beside the command comes first |
 
 ## Troubleshooting
 
-- **Pasting or the menu search stopped after an update.** Renew the Accessibility grant, see [Permissions](#permissions).
+- **Pasting or the menu search stopped after an update.** Renew the grant, see [Permissions](#permissions).
 - **A menu bar item is missing.** `darwin-shims menubar status` shows its last output. Empty `text` hides it. Commands run with a short `PATH`, so use absolute paths if a tool is not found.
 - **No notifications.** `darwin-shims notify Test` says why. Check System Settings › Notifications › Nix, and whether a Focus is on.
 - **"Could not connect to DarwinShims".** The app did not start. Run its binary in a terminal to see why.

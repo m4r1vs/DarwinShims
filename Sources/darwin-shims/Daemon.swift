@@ -33,8 +33,14 @@ enum Daemon {
 
     private static var appCandidates: [String] {
         let app = "\(ShimPaths.appName).app"
+        let environment = ProcessInfo.processInfo.environment
         var candidates: [String] = []
-        if let path = ProcessInfo.processInfo.environment["DARWIN_SHIMS_APP"] { candidates.append(path) }
+        if let path = environment["DARWIN_SHIMS_APP"] { candidates.append(path) }
+        // An installed app may be signed and hold the permissions, which the build
+        // beside this binary lacks. A development instance wants its own build
+        if !environment.keys.contains(where: { $0.hasPrefix("DARWIN_SHIMS_") }) {
+            candidates.append("/Applications/\(app)")
+        }
         // Next to this binary's own prefix, whatever symlink it was called through
         if let binary = Bundle.main.executableURL?.resolvingSymlinksInPath() {
             let prefix = binary.deletingLastPathComponent().deletingLastPathComponent()

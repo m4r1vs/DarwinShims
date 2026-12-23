@@ -160,8 +160,8 @@ public final class SessionManager {
                     RofiItem(
                         id: 0,
                         originalIndex: 0,
-                        rawLine: "Grant Accessibility permission to \"\(ShimPaths.appName)\" in System Settings",
-                        subtitle: "Privacy & Security › Accessibility",
+                        rawLine: "Allow \"\(ShimPaths.appName)\" to control this Mac in System Settings",
+                        subtitle: "Privacy & Security › Device Control and Data Access (or Accessibility)",
                         iconPath: "lock.shield",
                         isNonSelectable: true
                     )
