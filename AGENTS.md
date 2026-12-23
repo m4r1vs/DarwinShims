@@ -77,6 +77,7 @@ Port only what macOS cannot do in a line of `osascript`. Shell logic that both s
 - **Never block the main thread.** The picker, the menu bar and the message router share it. Run processes and crawl other apps in the background, then hop back.
 - **Changing the app costs users a click.** Its ad-hoc signature is a hash of the binary, `Info.plist` and resources, and macOS ties the Accessibility grant to it. So put tools in the CLI, and don't add versions, dates or paths to the app. `bundle.sh` links with `-S` for this reason.
 - **A replacement can cancel both notifications.** macOS needs about 0.1 s for a new one, and drops it together with one of the same ID that arrives meanwhile. `NotifyService.settle` waits for that.
+- **A click on a notification can open another copy of the app,** because macOS finds it under several paths. That copy has to quit at once (`AppService.isSuperfluous`), or it would replace the one launchd runs.
 - **Only the socket server closes client descriptors,** and only in the cancel handler. Closing earlier lets a new client get the same number and be dropped.
 - **Clipboard content is private.** Keep skipping concealed and transient types, and keep the state readable by the user only.
 - **Private frameworks can vanish.** Look symbols up at runtime, exit with 1 and a message if one is missing, and leave the system unchanged.

@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Neither in the Dock nor in the app switcher
         NSApp.setActivationPolicy(.accessory)
 
+        if AppService.isSuperfluous { exit(0) }
         AppService.replaceRunningInstance()
         StateMigration.run()
 
