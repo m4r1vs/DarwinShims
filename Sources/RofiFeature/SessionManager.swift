@@ -31,10 +31,21 @@ public final class SessionManager {
     private var nextStdinItemIndex: Int = 0
     private var isRunningScript: Bool = false
 
+    /// Whether losing the keyboard focus closes the picker: only while it is on
+    /// the screen, not while it opens or closes.
+    private var closesOnFocusLoss = false
+    private var presentedAt = Date.distantPast
+    /// Tells a delayed check that the picker it was meant for is gone. Client IDs get reused
+    private var presentation = 0
+    private var tookFocusBack = false
+    /// The user left while a script ran. It may finish, but shows nothing more.
+    private var wasLeftDuringScript = false
+
     private init() {
         setupPanel()
         setupKeyMonitor()
         trackOpenMenus()
+        watchFocus()
     }
 
     /// Status menus belong to this process too, and an open one takes every key
@@ -48,6 +59,62 @@ public final class SessionManager {
         center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.openMenu = nil }
         }
+    }
+
+    private func watchFocus() {
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: panel, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.closesOnFocusLoss else { return }
+                let presentation = self.presentation
+                // The focus can move twice within one event, so look where it ended up
+                DispatchQueue.main.async { self.closeIfUnfocused(presentation) }
+            }
+        }
+    }
+
+    private func closeIfUnfocused(_ presentation: Int) {
+        guard closesOnFocusLoss, presentation == self.presentation, !panel.isKeyWindow else { return }
+        focusLost(sincePresented: Date().timeIntervalSince(presentedAt))
+    }
+
+    func focusLost(sincePresented age: TimeInterval) {
+        // When one picker follows another, the first one's return to the previous
+        // app can take effect only now. Nobody leaves a picker this quickly, so
+        // take the focus back and look again a little later.
+        let settling = 0.3
+        if age < settling {
+            if !tookFocusBack {
+                tookFocusBack = true
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+                focusFirstTextField()
+            }
+            let presentation = presentation
+            DispatchQueue.main.asyncAfter(deadline: .now() + settling) { [weak self] in
+                self?.closeIfUnfocused(presentation)
+            }
+            return
+        }
+
+        // The script may have caused this itself, by opening an app
+        if isRunningScript {
+            wasLeftDuringScript = true
+            closesOnFocusLoss = false
+            panel.orderOut(nil)
+            viewModel.isVisible = false
+            return
+        }
+
+        cancelAfterFocusLoss()
+    }
+
+    /// Leaves the focus where the user put it.
+    private func cancelAfterFocusLoss() {
+        reportCancelled()
+        // Hiding the app would also close a status menu that just opened
+        dismissPanel(restoreFocus: false, hideIfFrontmost: openMenu == nil)
     }
 
     public func setupPanel() {
@@ -116,6 +183,7 @@ public final class SessionManager {
         self.stdinLineBuffer = ""
         self.nextStdinItemIndex = 0
         self.isRunningScript = false
+        self.wasLeftDuringScript = false
 
         let rawLines: [String]
         if !stdinText.isEmpty {
@@ -133,7 +201,7 @@ public final class SessionManager {
             rawLines = []
         }
 
-        viewModel.configure(prompt: "rofi", args: args, rawLines: rawLines)
+        viewModel.configure(args: args, rawLines: rawLines)
         self.nextStdinItemIndex = viewModel.allItems.count
 
         // Mode dispatching
@@ -255,6 +323,10 @@ public final class SessionManager {
                     self.dismissPanel(restoreFocus: false, hideIfFrontmost: true)
                     return
                 }
+                if self.wasLeftDuringScript {
+                    self.cancelAfterFocusLoss()
+                    return
+                }
                 self.viewModel.applyScriptResult(initial, clearSearch: false)
                 self.presentPanel()
             }
@@ -266,6 +338,10 @@ public final class SessionManager {
     private func presentPanel() {
         openMenu?.cancelTrackingWithoutAnimation()
         let wasVisible = panel.isVisible
+        presentedAt = Date()
+        presentation &+= 1
+        tookFocusBack = false
+        closesOnFocusLoss = true
 
         if wasVisible {
             // Hot-switching from an already-open picker (e.g. lcmd-d -> lcmd-m):
@@ -556,6 +632,10 @@ public final class SessionManager {
                     self.isRunningScript = false
 
                     if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if self.wasLeftDuringScript {
+                            self.cancelAfterFocusLoss()
+                            return
+                        }
                         // In-place row update!
                         self.viewModel.applyScriptResult(result, clearSearch: true)
                         self.updatePanelGeometry()
@@ -727,24 +807,30 @@ public final class SessionManager {
     }
 
     public func cancelCurrentSession() {
-        if let client = activeClient {
-            sendResponse([
-                "type": "session_result",
-                "status": "cancelled",
-                "exit_code": 1,
-                "stdout": "",
-                "stderr": ""
-            ], to: client)
-        }
+        reportCancelled()
         dismissPanel()
     }
 
+    private func reportCancelled() {
+        guard let client = activeClient else { return }
+        sendResponse([
+            "type": "session_result",
+            "status": "cancelled",
+            "exit_code": 1,
+            "stdout": "",
+            "stderr": ""
+        ], to: client)
+    }
+
     private func dismissPanel(restoreFocus: Bool = true, hideIfFrontmost: Bool = false) {
+        // Ordering out takes the focus away too, which must not cancel again
+        closesOnFocusLoss = false
         panel.orderOut(nil)
         activeClient = nil
         stdinLineBuffer = ""
         nextStdinItemIndex = 0
         isRunningScript = false
+        wasLeftDuringScript = false
         activeMenuBarEntries = []
         activeMenuBarEntriesById = [:]
         activeMenuBarTargetApp = nil
@@ -1006,6 +1092,7 @@ public final class SessionManager {
             "status": "ok",
             "visible": open,
             "is_open": open,
+            "focused": panel.isKeyWindow,
             "prompt": viewModel.prompt,
             "message": viewModel.message ?? "",
             "script_data": viewModel.scriptData ?? "",

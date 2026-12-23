@@ -28,7 +28,9 @@
 | `-multi-select`, `-ballot-selected-str`, `-ballot-unselected-str` | Several rows, marked with Tab |
 | `-theme-str <rasi>` | See below |
 
-Exit status: 0 with the choice on stdout, 1 if cancelled.
+Without `-p` there is no prompt label.
+
+Exit status: 0 with the choice on stdout, 1 if cancelled. Clicking elsewhere or switching to another app cancels too. A script that is running then still finishes.
 
 ## Script modes
 

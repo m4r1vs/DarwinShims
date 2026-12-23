@@ -2,15 +2,17 @@
 """
 Test Suite for DarwinShims UX & Interaction Fixes
 ================================================
-Validates the 5 fixes:
+Validates the 6 fixes:
 1. Grid-view Vim & Arrow navigation (ctrl/alt-j down a row, ctrl/alt-k up a row, ctrl/alt-h left, ctrl/alt-l right)
 2. Focus restoration on dismissal (previousApp restoration / NSApp.hide)
 3. Mouse selection and visual hover
 4. Filter recovery (undoing non-matching query restores full item list without collapse)
 5. Two-step escape behavior (Esc with text clears search field; Esc when empty dismisses)
+6. Closing when another app is activated
 """
 
 import os
+import subprocess
 import sys
 import time
 import unittest
@@ -21,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rofi import RofiE2EBaseTest, send_test_ipc, TEST_SOCK_PATH, DEFAULT_SOCK_PATH
 
 class TestInteraction(RofiE2EBaseTest):
-    """Test suite covering the 5 user issue fixes."""
+    """Test suite covering the 6 user issue fixes."""
+    use_live_daemon = True
 
     def test_1_grid_vim_row_navigation(self):
         """
@@ -195,6 +198,28 @@ class TestInteraction(RofiE2EBaseTest):
         send_test_ipc(self.sock_path, "send_key", key="escape")
         st = send_test_ipc(self.sock_path, "get_state")
         self.assertFalse(st.get("is_open", False), "Second Escape must dismiss the picker")
+
+    def test_6_switching_apps_closes_the_picker(self):
+        """
+        Activating another app cancels the session. A picker that opens right after
+        another one closed stays, although the focus still moves around then.
+        """
+        first = self.spawn_rofi_session(["-dmenu"], stdin_data="a\nb\n")
+        time.sleep(0.6)
+        send_test_ipc(self.sock_path, "accept")
+        session = self.spawn_rofi_session(["-dmenu"], stdin_data="a\nb\n")
+        time.sleep(1.0)
+        st = send_test_ipc(self.sock_path, "get_state")
+        self.assertTrue(st.get("is_open"), "The second picker stays open")
+        if not st.get("focused"):
+            send_test_ipc(self.sock_path, "cancel")
+            self.skipTest("The picker cannot get the focus, is the screen locked?")
+
+        subprocess.run(["open", "-b", "com.apple.finder"], check=True)
+        deadline = time.time() + 3
+        while time.time() < deadline and send_test_ipc(self.sock_path, "get_state").get("is_open"):
+            time.sleep(0.05)
+        self.assertFalse(send_test_ipc(self.sock_path, "get_state").get("is_open"))
 
 
 if __name__ == "__main__":

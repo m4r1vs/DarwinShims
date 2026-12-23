@@ -136,6 +136,54 @@ final class KeyHandlingTests {
         #expect(!sm.viewModel.isVisible, "Session must be closed on cancel")
     }
 
+    @Test func losingFocusCancelsOnce() async throws {
+        let sm = SessionManager.shared
+        let previousCallback = sm.sendResponseCallback
+        defer { sm.sendResponseCallback = previousCallback }
+        var results: [String] = []
+        sm.sendResponseCallback = { _, message in results.append(message["status"] as? String ?? "") }
+
+        sm.startSession(client: 999, args: ["-dmenu"], env: [:], cwd: "/tmp", stdinText: "A\nB\n")
+        sm.focusLost(sincePresented: 0.1)
+        sm.focusLost(sincePresented: 0.2)
+        #expect(sm.isPickerActive, "Right after opening it takes the focus back")
+        sm.focusLost(sincePresented: 1)
+        #expect(!sm.isPickerActive)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(results == ["cancelled"])
+
+        // Accepting takes the panel off the screen, which must not count as leaving
+        results = []
+        sm.startSession(client: 999, args: ["-dmenu"], env: [:], cwd: "/tmp", stdinText: "A\nB\n")
+        sm.acceptCurrentSession()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(results == ["completed"])
+    }
+
+    /// A script that opens an app makes the picker lose the focus itself.
+    @Test(arguments: [("", "completed"), ("echo more", "cancelled")])
+    func scriptFinishesAfterLosingFocus(lastStep: String, expected: String) async throws {
+        let sm = SessionManager.shared
+        let previousCallback = sm.sendResponseCallback
+        defer { sm.sendResponseCallback = previousCallback }
+        var results: [String] = []
+        sm.sendResponseCallback = { _, message in results.append(message["status"] as? String ?? "") }
+
+        let script = root.appendingPathComponent("slow.sh")
+        try "#!/bin/sh\n[ $# -eq 0 ] && { echo row; exit; }\nsleep 0.5\n\(lastStep)\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+        chmod(script.path, 0o755)
+
+        sm.startSession(client: 999, args: ["-show", "x", "-modi", "x:\(script.path)"], env: [:], cwd: "/tmp", stdinText: "")
+        for _ in 0..<100 where !sm.isPickerActive { try await Task.sleep(for: .milliseconds(20)) }
+        sm.acceptCurrentSession()
+        sm.focusLost(sincePresented: 1)
+        #expect(!sm.isPickerActive, "Hidden at once")
+        #expect(results.isEmpty, "But the script still runs")
+        for _ in 0..<100 where results.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(results == [expected])
+    }
+
     @Test func rightCommandKPinsMenuEntries() throws {
         let sm = SessionManager.shared
         let smPinDir = root.appendingPathComponent("sm-pins", isDirectory: true)
