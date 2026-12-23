@@ -11,6 +11,7 @@ import Testing
     @Test func subcommands() {
         func parse(_ arguments: String...) -> Command { Command(arguments: ["darwin-shims"] + arguments) }
         #expect(parse("menubar", "signal", "8") == .menubar(["signal", "8"]))
+        #expect(parse("notify", "-u", "low", "Hi") == .notify(["-u", "low", "Hi"]))
         #expect(parse("pick-color") == .pickColor)
         #expect(parse("lock-screen") == .lockScreen(checkOnly: false))
         #expect(parse("lock-screen", "--check") == .lockScreen(checkOnly: true))

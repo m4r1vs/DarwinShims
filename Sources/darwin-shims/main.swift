@@ -8,6 +8,7 @@ Usage: darwin-shims <command>
   menubar signal <N>                Refresh the items listening to signal N
   menubar refresh [id]              Refresh one item, or all of them
   menubar reload                    Read menubar.json again
+  notify <summary> [body]           Show a notification; takes notify-send's options
   pick-color                        Pick a color on the screen and copy it as #rrggbb
   lock-screen [--check]             Lock the session; --check only looks for the system call
   toggle-display-preset <a> <b>     Switch the built-in display to preset b, or back to a
@@ -26,6 +27,7 @@ signal(SIGPIPE, SIG_IGN)
 switch Command(arguments: CommandLine.arguments) {
 case .rofi(let arguments): RofiClient.run(arguments)
 case .menubar(let arguments): MenubarClient.run(arguments)
+case .notify(let arguments): NotifyClient.run(arguments)
 case .pickColor: PickColor.run()
 case .lockScreen(let checkOnly): LockScreen.run(checkOnly: checkOnly)
 case .toggleDisplayPreset(let first, let second): DisplayPreset.toggle(first, second)

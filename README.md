@@ -4,6 +4,7 @@ Native macOS stand-ins for the desktop tools of a Linux setup, so the same scrip
 
 - **A picker that speaks rofi.** `rofi -dmenu`, script modes, `drun`, `combi` and `ssh`, drawn in Liquid Glass. It also has modes that rofi lacks: clipboard history and a search through the menus of the current app.
 - **Waybar modules in the menu bar.** Status items driven by the same scripts, signals and JSON.
+- **`notify-send` for Notification Center**, with replacing, expiry, pictures and buttons.
 - **Small tools** that macOS has no command for: pick a color, lock at once, switch the display's reference mode, read screen insets, set the wallpaper on every Space.
 
 It is one resident app, `DarwinShims.app`, and one command, `darwin-shims`. It was written for [my Nix config](https://github.com/m4r1vs/NixConfig), but only needs two JSON files.
@@ -33,9 +34,10 @@ If the app is not running, the commands that need it start it.
 | Permission | Needed for | Without it |
 |---|---|---|
 | Accessibility | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
+| Notifications | `darwin-shims notify`. macOS asks at the first one | The command exits with 1 |
 | Automation | Launcher entries and scripts that control other apps | macOS asks the first time |
 
-The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch DarwinShims off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant.
+The app is signed ad hoc, so macOS ties the Accessibility grant to the exact build. After an update that changes the app, switch DarwinShims off and on in System Settings › Privacy & Security › Accessibility. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
 
 ## Commands
 
@@ -46,6 +48,7 @@ The app is signed ad hoc, so macOS ties the Accessibility grant to the exact bui
 | `darwin-shims menubar signal <N>` | Refreshes the items with `"signal": N`, like `pkill -RTMIN+N waybar` |
 | `darwin-shims menubar refresh [id]` | Refreshes one item, or all |
 | `darwin-shims menubar reload` | Reads `menubar.json` again. The app also does so when the file changes |
+| `darwin-shims notify <summary> [body]` | Shows a notification. See [Notifications](#notifications) |
 | `darwin-shims pick-color` | Shows the system loupe, copies and prints the color as `#rrggbb`. Escape exits with 1 |
 | `darwin-shims lock-screen` | Locks at once, like ⌃⌘Q. `--check` only tests whether it can |
 | `darwin-shims toggle-display-preset <a> <b>` | Switches the built-in XDR display to preset `b`, or back to `a`, and prints the new one |
@@ -53,6 +56,22 @@ The app is signed ad hoc, so macOS ties the Accessibility grant to the exact bui
 | `darwin-shims set-wallpaper <image>` | Sets the wallpaper on every Space and display, and keeps "Show on all Spaces" on |
 
 Exit status: 0 for success, 1 for failure, 2 for wrong usage. `lock-screen`, `toggle-display-preset` and `set-wallpaper` rely on private macOS interfaces that an update can break. They then exit with 1 and change nothing, so scripts can fall back to something else.
+
+### Notifications
+
+`darwin-shims notify` takes the options of `notify-send`:
+
+| Option | On macOS |
+|---|---|
+| `-n`, `-i`, `-h string:image-path:…` | A picture on the right: a path, or the name of a PNG in `icons/hicolor/*/apps` below one of `XDG_DATA_DIRS`. The icon on the left is always the app's |
+| `-h string:synchronous:<tag>`, `-r <id>` | Replaces the notification with the same tag or ID. `-p` prints the ID |
+| `-t <ms>`, `-u` | When it expires. By default after 5 s for `low`, 10 s for `normal`, never for `critical` |
+| `-e` | Removes it when it expires. Others stay in Notification Center |
+| `-A <id>=<label>` | Adds a button, waits, and prints the ID of the one clicked. Prints nothing if it was dismissed or expired. `default` is a click on the notification itself |
+| `-w` | Waits until it is closed or expires |
+| `-a` | Groups notifications |
+
+Everything else is accepted and ignored. macOS takes a banner off the screen after about 5 seconds, so a longer `-t` keeps it in Notification Center only. Choose "Persistent" for DarwinShims in System Settings › Notifications to keep banners up. Notifications are silent and respect Focus. Nerd Font icons are left out of the text, because Notification Center cannot draw them.
 
 ## Configuration
 
@@ -123,6 +142,7 @@ Waybar's format for custom modules, plus `modules` for the order:
 
 - **Pasting or the menu search stopped after an update.** Renew the Accessibility grant, see [Permissions](#permissions).
 - **A menu bar item is missing.** `darwin-shims menubar status` shows its last output. Empty `text` hides it. Commands run with a short `PATH`, so use absolute paths if a tool is not found.
+- **No notifications.** `darwin-shims notify Test` says why. Check System Settings › Notifications › DarwinShims, and whether a Focus is on.
 - **"Could not connect to DarwinShims".** The app did not start. Run its binary in a terminal to see why.
 - **Is it running twice?** It cannot be: a new instance asks the old one to quit.
 

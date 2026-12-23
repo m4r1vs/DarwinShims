@@ -28,8 +28,7 @@ final class AppService: ShimService {
     static func replaceRunningInstance() {
         guard let running = SocketClient() else { return }
         defer { running.close() }
-        var timeout = timeval(tv_sec: 3, tv_usec: 0)
-        setsockopt(running.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        running.setReceiveTimeout(seconds: 3)
         guard running.send(["service": "app", "command": "quit"]) else { return }
         _ = running.receive()
     }

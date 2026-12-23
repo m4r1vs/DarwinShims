@@ -4,6 +4,7 @@ import Foundation
 enum Command: Equatable {
     case rofi([String])
     case menubar([String])
+    case notify([String])
     case pickColor
     case lockScreen(checkOnly: Bool)
     case toggleDisplayPreset(String, String)
@@ -28,6 +29,7 @@ enum Command: Equatable {
         switch (name, rest.count) {
         case ("rofi", _): self = .rofi(rest)
         case ("menubar", _): self = .menubar(rest)
+        case ("notify", _): self = .notify(rest)
         case ("pick-color", 0): self = .pickColor
         case ("lock-screen", 0): self = .lockScreen(checkOnly: false)
         case ("lock-screen", 1) where rest[0] == "--check": self = .lockScreen(checkOnly: true)

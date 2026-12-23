@@ -29,9 +29,10 @@ let package = Package(
         .target(name: "ShimsUI", swiftSettings: common),
         .target(name: "RofiFeature", dependencies: ["ShimsCore", "ShimsUI"], swiftSettings: mainActor),
         .target(name: "MenubarFeature", dependencies: ["ShimsCore", "ShimsUI"], swiftSettings: mainActor),
+        .target(name: "NotifyFeature", dependencies: ["ShimsCore"], swiftSettings: mainActor),
         .executableTarget(
             name: "DarwinShims",
-            dependencies: ["ShimsCore", "RofiFeature", "MenubarFeature"],
+            dependencies: ["ShimsCore", "RofiFeature", "MenubarFeature", "NotifyFeature"],
             swiftSettings: mainActor
         ),
         .executableTarget(name: "darwin-shims", dependencies: ["ShimsCore"], swiftSettings: common),
@@ -44,6 +45,7 @@ if FileManager.default.fileExists(atPath: Context.packageDirectory + "/Tests") {
         .testTarget(name: "ShimsCoreTests", dependencies: ["ShimsCore"], swiftSettings: common),
         .testTarget(name: "RofiFeatureTests", dependencies: ["RofiFeature"], swiftSettings: mainActor),
         .testTarget(name: "MenubarFeatureTests", dependencies: ["MenubarFeature"], swiftSettings: mainActor),
+        .testTarget(name: "NotifyFeatureTests", dependencies: ["NotifyFeature"], swiftSettings: mainActor),
         .testTarget(name: "CLITests", dependencies: ["darwin-shims"], swiftSettings: common),
     ]
 }

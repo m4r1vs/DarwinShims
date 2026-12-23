@@ -29,6 +29,12 @@ public final class SocketClient: @unchecked Sendable {
         Darwin.close(fd)
     }
 
+    /// Makes `receive` give up after that many seconds; 0 waits forever.
+    public func setReceiveTimeout(seconds: Int) {
+        var timeout = timeval(tv_sec: seconds, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+
     public func send(_ message: Message) -> Bool {
         guard let frame = Wire.encode(message) else { return false }
         return frame.withUnsafeBytes { raw in

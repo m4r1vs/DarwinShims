@@ -6,7 +6,7 @@ The CLI and the app talk over a Unix stream socket, by default `/tmp/darwin-shim
 
 Each message is a 4-byte big-endian length followed by that many bytes of UTF-8 JSON, always an object. The limit is 32 MiB; a longer frame closes the connection. Frames that are not JSON objects are ignored.
 
-Every request names its receiver in `service`: `rofi`, `menubar` or `app`. Errors look like this:
+Every request names its receiver in `service`: `rofi`, `menubar`, `notify` or `app`. Errors look like this:
 
 ```json
 {"status": "error", "message": "Unknown service: x"}
@@ -51,6 +51,26 @@ One request, one reply, then the app closes the connection.
 | `{"command": "signal", "signal": 10}` | `{"status": "ok", "refreshed": 1}` |
 | `{"command": "refresh", "module": "custom/vpn"}` | The same. Without `module`, all items |
 | `{"command": "reload"}` | As for `status` |
+
+## `notify`
+
+```json
+{"service": "notify", "command": "show", "id": 42, "title": "Copied", "body": "", "group": "host",
+ "image": "/tmp/icon.png", "expire_ms": 5000, "transient": true,
+ "wait": true, "actions": [{"id": "open", "label": "Open"}]}
+```
+
+Only `id` and `title` are required. A notification with the same `id` replaces the one before it. `expire_ms` 0 means never. macOS moves the `image` file away.
+
+The app answers `{"status": "delivered"}`, or an error if it may not show notifications, and closes the connection. With `wait` it stays open for a second message when the notification is closed, replaced or expired. `action` is there only if one was chosen:
+
+```json
+{"status": "closed", "action": "open"}
+```
+
+**Closing the connection earlier removes the notification.**
+
+`{"command": "status"}` returns `{"status": "ok", "permission": "granted", "waiting": 0, "delivered": [42]}`. `permission` is `granted`, `denied` or `not-determined`.
 
 ## `app`
 

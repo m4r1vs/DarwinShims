@@ -1,5 +1,6 @@
 import AppKit
 import MenubarFeature
+import NotifyFeature
 import RofiFeature
 import ShimsCore
 import SwiftUI
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = ServiceRouter(server: server, services: [
             RofiService(server: server),
             MenubarService(server: server),
+            NotifyService(server: server),
             AppService(server: server),
         ])
         router.start()

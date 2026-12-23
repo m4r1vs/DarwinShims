@@ -12,9 +12,10 @@ One Swift package, two programs that share `ShimsCore` and talk over a Unix sock
 | `Sources/ShimsUI/` | The Nerd Font fallback both features use |
 | `Sources/RofiFeature/` | The picker. `SessionManager` runs a session, `PickerViewModel` parses arguments, filters and selects, `ScriptRunner` speaks rofi's script protocol; one file per source of entries (`AppDiscovery`, `ClipboardManager`, `MenuBarManager`, `SSHManager`, `ScriptEntryDiscovery`) |
 | `Sources/MenubarFeature/` | Waybar modules as `NSStatusItem`s |
+| `Sources/NotifyFeature/` | Notifications. `NotifyRequest` is what the CLI sends, `NotifyService` talks to `UNUserNotificationCenter` |
 | `Sources/DarwinShims/` | The resident app: starts the services, replaces an older instance |
-| `Sources/darwin-shims/` | The CLI, also installed as `rofi`. `Command.swift` parses, `RofiClient` and `MenubarClient` talk to the app, `Tools/` need no app |
-| `Resources/` | `Info.plist` and the fonts |
+| `Sources/darwin-shims/` | The CLI, also installed as `rofi`. `Command.swift` parses, `RofiClient`, `MenubarClient` and `NotifyClient` talk to the app, `Tools/` need no app |
+| `Resources/` | `Info.plist`, the fonts and the app icon. After changing `AppIcon.icon`, run `scripts/icon.sh` and commit `Assets.car` and `AppIcon.icns` |
 | `scripts/bundle.sh` | Builds, assembles and signs. The flake runs the same script |
 | `docs/` | [protocol.md](docs/protocol.md), [rofi-compatibility.md](docs/rofi-compatibility.md) |
 
@@ -44,6 +45,8 @@ DARWIN_SHIMS_UI_TESTS=1 DARWIN_SHIMS_STATE_DIR=$(mktemp -d) \
   scripts/swift.sh test --disable-sandbox --filter KeyHandlingTests
 ```
 
+`test_notify.py` shows banners but takes no focus.
+
 `test_rofi.py --self-test` tests the harness against a mock and stays off the screen.
 
 ### Running beside the installed app
@@ -63,7 +66,7 @@ build/bin/darwin-shims menubar status
 
 **It does one thing and exits** (like `pick-color`): add `Sources/darwin-shims/Tools/<Name>.swift`, a case in `Command.swift` and `main.swift`, a line in the usage text and in the README table, and a test in `CommandTests`. Prefer this kind. It needs no resident code and cannot break the app.
 
-**It has to stay in memory** (it shows UI or watches something): add a target `Sources/<Name>Feature/` with a class that implements `ShimService`, add it to the list in `DarwinShimsApp.swift`, and give it a client in the CLI. Keep it off unless its config file exists, so nobody gets it unasked.
+**It has to stay in memory** (it shows UI or watches something): add a target `Sources/<Name>Feature/` with a class that implements `ShimService`, add it to the list in `DarwinShimsApp.swift`, and give it a client in the CLI. Keep it off unless its config file exists or a client asks for it, so nobody gets it unasked.
 
 Port only what macOS cannot do in a line of `osascript`. Shell logic that both systems share stays in the scripts that call this.
 
@@ -73,6 +76,7 @@ Port only what macOS cannot do in a line of `osascript`. Shell logic that both s
 - **Callers depend on the interface.** The commands, their output and exit status, both config files and the rofi options are used by [NixConfig](https://github.com/m4r1vs/NixConfig). Keep them compatible, or change both repositories together.
 - **Never block the main thread.** The picker, the menu bar and the message router share it. Run processes and crawl other apps in the background, then hop back.
 - **Changing the app costs users a click.** Its ad-hoc signature is a hash of the binary, `Info.plist` and resources, and macOS ties the Accessibility grant to it. So put tools in the CLI, and don't add versions, dates or paths to the app. `bundle.sh` links with `-S` for this reason.
+- **A replacement can cancel both notifications.** macOS needs about 0.1 s for a new one, and drops it together with one of the same ID that arrives meanwhile. `NotifyService.settle` waits for that.
 - **Only the socket server closes client descriptors,** and only in the cancel handler. Closing earlier lets a new client get the same number and be dropped.
 - **Clipboard content is private.** Keep skipping concealed and transient types, and keep the state readable by the user only.
 - **Private frameworks can vanish.** Look symbols up at runtime, exit with 1 and a message if one is missing, and leave the system unchanged.
