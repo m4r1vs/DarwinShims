@@ -4,7 +4,7 @@ Native macOS stand-ins for the desktop tools of a Linux setup, so the same scrip
 
 - **A picker that speaks rofi.** `rofi -dmenu`, script modes, `drun`, `combi` and `ssh`, drawn in Liquid Glass. It also has modes that rofi lacks: clipboard history and a search through the menus of the current app.
 - **Waybar modules in the menu bar.** Status items driven by the same scripts, signals and JSON.
-- **`notify-send` for Notification Center**, with replacing, expiry, pictures and buttons.
+- **`notify-send` for Notification Center**, with replacing, expiry, icons, pictures and buttons.
 - **Small tools** that macOS has no command for: pick a color, lock at once, switch the display's reference mode, read screen insets, set the wallpaper on every Space.
 
 It is one resident app, `Nix.app`, and one command, `darwin-shims`. It was written for [my Nix config](https://github.com/m4r1vs/NixConfig), but only needs two JSON files.
@@ -20,7 +20,8 @@ You need macOS 27 on Apple silicon and Xcode 27.
 ```nix
 inputs.darwin-shims.url = "github:m4r1vs/DarwinShims";
 # darwin-shims.packages.aarch64-darwin.default has
-#   Applications/Nix.app, bin/darwin-shims and bin/rofi
+#   Applications/Nix.app, bin/darwin-shims, bin/rofi and
+#   share/darwin-shims/notifications.mobileconfig
 ```
 
 Run `Applications/Nix.app/Contents/MacOS/DarwinShims` as a launchd agent with `KeepAlive`. [This module](https://github.com/m4r1vs/NixConfig/blob/main/home-manager/modules/darwin-shims.nix) does that for home-manager.
@@ -31,15 +32,16 @@ If the app is not running, the commands that need it start it.
 
 ### Permissions
 
-macOS lists the app as **Nix**, in System Settings and on notifications.
+macOS lists the app as **Nix** in System Settings.
 
 | Permission | Needed for | Without it |
 |---|---|---|
 | Device Control and Data Access ("Accessibility" in other macOS versions) | Pasting from the clipboard history, `rofi -show menubar` | The entry is only copied; the menu search shows a hint |
 | Notifications | `darwin-shims notify`. macOS asks at the first one | The command exits with 1 |
+| The profile `notifications.mobileconfig` | [Mascot icons](#notifications) on notifications. Open the file, then install it in System Settings › General › Device Management | The mascot is a picture on the right |
 | Automation | Launcher entries and scripts that control other apps | macOS asks the first time |
 
-The app is signed ad hoc, so macOS ties the first grant to the exact build. After an update that changes the app, remove Nix from that list in System Settings › Privacy & Security with "−" and add it again. To keep the grant, sign the app with a certificate of your own and install it as `/Applications/Nix.app`. Updates that only change the command line tools keep the grant. The one for notifications survives every update.
+The app is signed ad hoc, so macOS ties the first grant to the exact build. After an update that changes the app, remove Nix from that list in System Settings › Privacy & Security with "−" and add it again. To keep the grant, sign the app with a certificate of your own and install it as `/Applications/Nix.app`. Updates that only change the command line tools keep the grant. The one for notifications and the profile survive every update.
 
 ## Commands
 
@@ -65,7 +67,7 @@ Exit status: 0 for success, 1 for failure, 2 for wrong usage. `lock-screen`, `to
 
 | Option | On macOS |
 |---|---|
-| `-n`, `-i`, `-h string:image-path:…` | A picture on the right: a path, or the name of a PNG in `icons/hicolor/*/apps` below one of `XDG_DATA_DIRS`. The icon on the left is always the app's |
+| `-n`, `-i`, `-h string:image-path:…` | `nix-mascot-<pose>`: the icon on the left, one of [these](Resources/Senders). Otherwise a picture on the right: a path, or the name of a PNG in `icons/hicolor/*/apps` below one of `XDG_DATA_DIRS` |
 | `-h string:synchronous:<tag>`, `-r <id>` | Replaces the notification with the same tag or ID. `-p` prints the ID |
 | `-t <ms>`, `-u` | When it expires. By default after 5 s for `low`, 10 s for `normal`, never for `critical` |
 | `-e` | Removes it when it expires. Others stay in Notification Center |
@@ -73,7 +75,9 @@ Exit status: 0 for success, 1 for failure, 2 for wrong usage. `lock-screen`, `to
 | `-w` | Waits until it is closed or expires |
 | `-a` | Groups notifications |
 
-Everything else is accepted and ignored. macOS takes a banner off the screen after about 5 seconds, so a longer `-t` keeps it in Notification Center only. Choose "Persistent" for Nix in System Settings › Notifications to keep banners up. Notifications are silent and respect Focus. Nerd Font icons are left out of the text, because Notification Center cannot draw them.
+macOS always draws the icon of the app that sends a notification. So `Nix.app` contains a small sender app for each mascot, and System Settings, Focus and Notification Center treat each as an app of its own, such as "Nix turbo". The profile allows all of them at once. macOS would have to ask for each otherwise, so without it Nix shows the notification itself.
+
+Everything else is accepted and ignored. macOS takes a banner off the screen after about 5 seconds, so a longer `-t` keeps it in Notification Center only. Choose "Persistent" for Nix in System Settings › Notifications to keep banners up; for the mascots, the profile sets that (`AlertType` 2 instead of 1). Notifications are silent and respect Focus. Nerd Font icons are left out of the text, because Notification Center cannot draw them.
 
 ## Configuration
 

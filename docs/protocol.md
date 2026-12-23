@@ -56,11 +56,11 @@ One request, one reply, then the app closes the connection.
 
 ```json
 {"service": "notify", "command": "show", "id": 42, "title": "Copied", "body": "", "group": "host",
- "image": "/tmp/icon.png", "expire_ms": 5000, "transient": true,
+ "icon": "nix-mascot-turbo", "image": "/tmp/icon.png", "expire_ms": 5000, "transient": true,
  "wait": true, "actions": [{"id": "open", "label": "Open"}]}
 ```
 
-Only `id` and `title` are required. A notification with the same `id` replaces the one before it. `expire_ms` 0 means never. macOS moves the `image` file away.
+Only `id` and `title` are required. A notification with the same `id` replaces the one before it. `expire_ms` 0 means never. If the app has a sender for `icon`, that one shows the notification under its own icon and `image` is not used. Otherwise, or if the sender has no permission, `image` is the picture on the right, and macOS moves the file away.
 
 The app answers `{"status": "delivered"}`, or an error if it may not show notifications, and closes the connection. With `wait` it stays open for a second message when the notification is closed, replaced or expired. `action` is there only if one was chosen:
 
@@ -70,7 +70,9 @@ The app answers `{"status": "delivered"}`, or an error if it may not show notifi
 
 **Closing the connection earlier removes the notification.**
 
-`{"command": "status"}` returns `{"status": "ok", "permission": "granted", "waiting": 0, "delivered": [42]}`. `permission` is `granted`, `denied` or `not-determined`.
+`{"command": "status"}` returns `{"status": "ok", "permission": "granted", "waiting": 0, "delivered": [42]}`. `permission` is `granted`, `denied` or `not-determined`, and is the app's own. `delivered` includes what the senders show.
+
+The app talks to its senders through their standard input and output, see `SenderPipe`. That is internal and may change.
 
 ## `app`
 

@@ -101,6 +101,33 @@ def the_last_of_many_wins():
     assert wait_until(lambda: not delivered(4714))
 
 
+def senders_replace_each_other():
+    """Each icon has its own app, and only that app can remove what it showed."""
+    show = ["-r", 4715, "-t", 1000]
+    for icon in ("nix-mascot-turbo", "nix-mascot-sleepy", "nix-mascot-default", "nix-mascot-turbo"):
+        run(*show, "-n", icon, "Senders", icon)
+        assert wait_until(lambda: status()["delivered"].count(4715) == 1), f"not alone after {icon}"
+    run(*show, "-e", "-n", "nix-mascot-sleepy", "Senders", "the last one")
+    assert wait_until(lambda: not delivered(4715))
+
+
+def killed_client_takes_the_senders_along():
+    waiting = subprocess.Popen(notify("-r", 4716, "-t", 0, "-n", "nix-mascot-gaming", "-A", "a=One", "Client is killed"))
+    assert wait_until(lambda: delivered(4716))
+    waiting.kill()
+    waiting.wait(timeout=2)
+    assert wait_until(lambda: not delivered(4716))
+
+
+def the_last_of_many_senders_wins():
+    icons = ["nix-mascot-turbo", "nix-mascot-sleepy", "nix-mascot-gaming", "nix-mascot-default"] * 2
+    commands = [subprocess.Popen(notify("-r", 4717, "-e", "-t", 1500, "-n", icon, f"Burst {n}"))
+                for n, icon in enumerate(icons)]
+    assert all(command.wait(timeout=10) == 0 for command in commands)
+    assert wait_until(lambda: status()["delivered"].count(4717) == 1, 1.2)
+    assert wait_until(lambda: not delivered(4717))
+
+
 def main():
     harness.start_daemon()
     permission = status()["permission"]
@@ -109,7 +136,8 @@ def main():
         print(f"SKIPPED: permission is {permission}, allow notifications for Nix and run again")
         return 0
     tests = [replaces_and_stays, transient_expires, waits_until_expiry, replacement_answers_the_first,
-             killed_client_takes_it_along, the_last_of_many_wins]
+             killed_client_takes_it_along, the_last_of_many_wins, senders_replace_each_other,
+             killed_client_takes_the_senders_along, the_last_of_many_senders_wins]
     failed = 0
     with ThreadPoolExecutor(len(tests)) as pool:
         for test, future in [(test, pool.submit(test)) for test in tests]:

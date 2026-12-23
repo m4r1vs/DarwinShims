@@ -64,6 +64,12 @@ import Testing
         #expect(options.request(image: nil)["image"] == nil)
     }
 
+    @Test func onlyIconNamesAreSent() throws {
+        #expect(try parse("-n", "nix-mascot-turbo", "S").request(image: "/tmp/a.png")["icon"] as? String == "nix-mascot-turbo")
+        #expect(try parse("-i", "/a/b.png", "S").request(image: "/tmp/a.png")["icon"] == nil)
+        #expect(try parse("S").request(image: nil)["icon"] == nil)
+    }
+
     @Test func text() throws {
         #expect(try parse("S", #"<b>1 &lt; 2</b>\n<a href="x">link</a> &amp;lt;"#).body == "1 < 2\nlink &lt;")
         #expect(try parse("S", "a < b > c").body == "a < b > c")

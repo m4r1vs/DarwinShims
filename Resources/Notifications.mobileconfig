@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadIdentifier</key>
+	<string>dev.niveri.DarwinShims.senders</string>
+	<key>PayloadUUID</key>
+	<string>B975C7E6-68CC-504D-95A1-09505E8804A3</string>
+	<key>PayloadScope</key>
+	<string>User</string>
+	<key>PayloadDisplayName</key>
+	<string>Nix notification icons</string>
+	<key>PayloadDescription</key>
+	<string>Allows the senders behind Nix's notifications, one for each icon, to show banners.</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.notificationsettings</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>dev.niveri.DarwinShims.senders.settings</string>
+			<key>PayloadUUID</key>
+			<string>D3ABFED3-4E19-5F94-8707-4672F25F5DE9</string>
+			<key>PayloadDisplayName</key>
+			<string>Notifications</string>
+			<key>NotificationSettings</key>
+			<array>
+@SETTINGS@
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -23,6 +23,7 @@ let package = Package(
     products: [
         .executable(name: "DarwinShims", targets: ["DarwinShims"]),
         .executable(name: "darwin-shims", targets: ["darwin-shims"]),
+        .executable(name: "NotifySender", targets: ["NotifySender"]),
     ],
     targets: [
         .target(name: "ShimsCore", swiftSettings: common),
@@ -35,6 +36,7 @@ let package = Package(
             dependencies: ["ShimsCore", "RofiFeature", "MenubarFeature", "NotifyFeature"],
             swiftSettings: mainActor
         ),
+        .executableTarget(name: "NotifySender", dependencies: ["NotifyFeature"], swiftSettings: mainActor),
         .executableTarget(name: "darwin-shims", dependencies: ["ShimsCore"], swiftSettings: common),
     ]
 )

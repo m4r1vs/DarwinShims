@@ -162,6 +162,8 @@ struct NotifyOptions: Equatable {
             "wait": waits,
             "actions": actions.map { ["id": $0.id, "label": $0.label] },
         ]
+        // A name, not a file: the app may have a sender with this icon
+        if let icon, !icon.contains("/") { message["icon"] = icon }
         if let image { message["image"] = image }
         return message
     }

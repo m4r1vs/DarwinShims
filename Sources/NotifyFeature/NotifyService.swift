@@ -1,13 +1,19 @@
-import CoreServices
 import Foundation
 import ShimsCore
-import UserNotifications
 
 /// notify-send's notifications in Notification Center.
-public final class NotifyService: NSObject, ShimService {
+///
+/// macOS draws the icon of the app that sends a notification and lets nobody
+/// change it. So the app has a small sender app inside for every icon, and this
+/// service decides which one shows what.
+public final class NotifyService: ShimService {
     public let name = "notify"
     private let server: SocketServer
-    private var center: UNUserNotificationCenter { .current() }
+    /// The app itself, for everything without a sender of its own.
+    private let app: NotificationSender
+    private let findSender: (String) -> NotificationSender?
+    /// The name of the icon that the app itself has.
+    static let ownIcon = "nix-mascot-default"
 
     private struct Shown {
         var request: NotifyRequest
@@ -26,22 +32,31 @@ public final class NotifyService: NSObject, ShimService {
     private var queued: [String: Int] = [:]
     /// When an ID was last handed to macOS, for `settle`.
     private var added: [String: ContinuousClock.Instant] = [:]
+    /// Senders by icon name, once used.
+    private var senders: [String: NotificationSender] = [:]
+    /// Who shows an ID, if not the app. Outlives `shown`: only the sender itself
+    /// can remove what stayed in Notification Center when another one replaces it.
+    private var owners: [String: NotificationSender] = [:]
 
-    public init(server: SocketServer) {
+    public convenience init(server: SocketServer) {
+        self.init(server: server, app: LocalSender(asksForPermission: true)) { SenderProcess(icon: $0) }
+    }
+
+    init(server: SocketServer, app: NotificationSender, findSender: @escaping (String) -> NotificationSender?) {
         self.server = server
+        self.app = app
+        self.findSender = findSender
     }
 
     public func start() {
-        // macOS refuses notifications from an app that LaunchServices does not
-        // know, which is the case for a new store path started by launchd
-        LSRegisterURL(Bundle.main.bundleURL as CFURL, false)
-        center.delegate = self
+        listen(to: app)
+        app.start()
     }
 
     public func stop() {
         // Nobody would hear their buttons
-        let orphans = shown.filter { $0.value.request.isRemovedOnExpiry }.map(\.key)
-        if !orphans.isEmpty { center.removeDeliveredNotifications(withIdentifiers: orphans) }
+        for id in shown.filter({ $0.value.request.isRemovedOnExpiry }).keys { owner(of: id).remove(id) }
+        senders.values.forEach { $0.stop() }
     }
 
     public func handle(_ message: Message, from client: ClientID) {
@@ -53,6 +68,7 @@ public final class NotifyService: NSObject, ShimService {
             last = Task { [previous = last] in
                 await previous?.value
                 await show(request, for: client)
+                restIdleSenders()
             }
         case "status":
             Task { await sendStatus(to: client) }
@@ -74,65 +90,85 @@ public final class NotifyService: NSObject, ShimService {
     }
 
     private func show(_ request: NotifyRequest, for client: ClientID) async {
-        let allowed = await permission()
-        await settle(request.id)
-        queued[request.id]? -= 1
-        if queued[request.id] == 0 { queued[request.id] = nil }
+        let id = request.id
+        await settle(id)
+        queued[id]? -= 1
+        if queued[id] == 0 { queued[id] = nil }
 
-        switch allowed {
-        case .notDetermined:
-            // Not awaited: the user may take minutes, the caller has a fallback
-            Task { _ = try? await center.requestAuthorization(options: .alert) }
-            return refuse(client, "Allow notifications for \"\(ShimPaths.appName)\" first")
-        case .denied:
-            return refuse(client, "Notifications are switched off for \"\(ShimPaths.appName)\"")
-        default: break
-        }
-
-        if queued[request.id] != nil {
+        if queued[id] != nil {
             // The next one in line would replace it at once
             server.send(["status": "delivered"], to: client, close: !request.waits)
             if waiting.remove(client) != nil { server.send(["status": "closed"], to: client, close: true) }
             return
         }
 
-        finish(request.id)
-        shown[request.id] = Shown(request: request, client: request.waits ? client : nil)
-
-        let content = UNMutableNotificationContent()
-        content.title = request.title
-        content.body = request.body
-        content.threadIdentifier = request.group
-        if let image = request.image {
-            // Without the picture it is still worth showing
-            content.attachments = [try? UNNotificationAttachment(identifier: "", url: URL(fileURLWithPath: image))]
-                .compactMap { $0 }
-        }
-        if let category = request.category {
-            content.categoryIdentifier = category.identifier
-            center.setNotificationCategories(Set(shown.values.compactMap(\.request.category)))
-            // Registering is asynchronous; reading them back waits for it
-            _ = await center.notificationCategories()
-        }
-
+        finish(id)
+        shown[id] = Shown(request: request, client: request.waits ? client : nil)
+        let previous = owner(of: id)
+        let current: NotificationSender
         do {
-            added[request.id] = .now
-            try await center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: nil))
+            added[id] = .now
+            current = try await send(request)
         } catch {
-            shown[request.id] = nil
+            shown[id] = nil
             return refuse(client, error.localizedDescription)
         }
+        owners[id] = current === app ? nil : current
+        // After the new one, so that there is no gap between them
+        if previous !== current { previous.remove(id) }
         server.send(["status": "delivered"], to: client, close: !request.waits)
 
         if request.waits, !waiting.contains(client) {
             // Disconnected while macOS was busy
-            return finish(request.id, remove: true)
+            await settle(id)
+            finish(id)
+            return current.remove(id)
         }
         guard let lifetime = request.lifetime else { return }
-        shown[request.id]?.expiry = Task { [weak self] in
+        shown[id]?.expiry = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(lifetime))) != nil else { return }
-            self?.finish(request.id, remove: request.isRemovedOnExpiry)
+            self?.finish(id, remove: request.isRemovedOnExpiry)
         }
+    }
+
+    /// Shows it with the sender for its icon, or else with the app and a picture.
+    private func send(_ request: NotifyRequest) async throws -> NotificationSender {
+        var plain = request
+        plain.image = nil
+        // Without an answer it is not allowed (yet), or broken
+        if let icon = request.icon, let sender = sender(for: icon), (try? await sender.show(plain)) != nil {
+            return sender
+        }
+        try await app.show(request.icon == Self.ownIcon ? plain : request)
+        return app
+    }
+
+    private func sender(for icon: String) -> NotificationSender? {
+        if let known = senders[icon] { return known }
+        guard let found = findSender(icon) else { return nil }
+        senders[icon] = found
+        listen(to: found)
+        return found
+    }
+
+    private func owner(of id: String) -> NotificationSender { owners[id] ?? app }
+
+    private func listen(to sender: NotificationSender) {
+        sender.onAnswer = { [weak self, weak sender] id, action in
+            guard let self, let sender, owner(of: id) === sender else { return }
+            finish(id, action: shown[id]?.request.answer(to: action))
+        }
+        sender.onFailure = { [weak self, weak sender] in
+            guard let self, let sender else { return }
+            // Nobody hears their buttons anymore
+            for (id, entry) in shown where entry.client != nil && owner(of: id) === sender { finish(id) }
+        }
+    }
+
+    /// Lets senders quit that show nothing with an answer or an end to come.
+    private func restIdleSenders() {
+        let busy = shown.filter { $0.value.client != nil || $0.value.expiry != nil }.keys.map(owner(of:))
+        for sender in senders.values where !busy.contains(where: { $0 === sender }) { sender.rest() }
     }
 
     /// Waits until macOS lists the notification that `id` is about to replace.
@@ -141,7 +177,7 @@ public final class NotifyService: NSObject, ShimService {
     private func settle(_ id: String) async {
         added = added.filter { $0.value.duration(to: .now) < .seconds(1) }
         while let time = added[id], time.duration(to: .now) < .seconds(1) {
-            if await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return }
+            if await owner(of: id).delivered().contains(id) { return }
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -150,54 +186,28 @@ public final class NotifyService: NSObject, ShimService {
     private func finish(_ id: String, action: String? = nil, remove: Bool = false) {
         guard let ended = shown.removeValue(forKey: id) else { return }
         ended.expiry?.cancel()
-        if remove { center.removeDeliveredNotifications(withIdentifiers: [id]) }
+        if remove { owner(of: id).remove(id) }
+        restIdleSenders()
         guard let client = ended.client, waiting.remove(client) != nil else { return }
         var reply: Message = ["status": "closed"]
         if let action { reply["action"] = action }
         server.send(reply, to: client, close: true)
     }
 
-    private func permission() async -> UNAuthorizationStatus {
-        await center.notificationSettings().authorizationStatus
-    }
-
     private func sendStatus(to client: ClientID) async {
-        let permission = switch await permission() {
-        case .notDetermined: "not-determined"
-        case .denied: "denied"
-        default: "granted"
+        var delivered = await app.delivered()
+        // Asked only if they may have something, which would start them
+        for sender in senders.values where owners.values.contains(where: { $0 === sender }) {
+            delivered += await sender.delivered()
         }
-        let delivered = await center.deliveredNotifications().compactMap { Int($0.request.identifier) }
+        restIdleSenders()
         server.send(
-            ["status": "ok", "permission": permission, "waiting": waiting.count, "delivered": delivered],
+            [
+                "status": "ok", "permission": await app.permission(), "waiting": waiting.count,
+                "delivered": delivered.compactMap(Int.init),
+            ],
             to: client,
             close: true
         )
-    }
-}
-
-extension NotifyService: UNUserNotificationCenterDelegate {
-    public nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        let id = response.notification.request.identifier
-        let action = response.actionIdentifier
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                self.finish(id, action: self.shown[id]?.request.answer(to: action))
-            }
-        }
-        completionHandler()
-    }
-
-    /// Without it macOS hides the banner while our own picker is open.
-    public nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        completionHandler([.banner, .list])
     }
 }

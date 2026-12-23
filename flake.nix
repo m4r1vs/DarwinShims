@@ -20,6 +20,23 @@
         fileset = lib.fileset.unions ([./Package.swift ./Sources ./Resources ./scripts] ++ extra);
       };
 
+    # Apart from the app: actool's output differs on every run, and the app's
+    # signature covers it. So a change to the code does not touch the icons.
+    senderIcons = pkgs.stdenvNoCC.mkDerivation {
+      name = "darwin-shims-sender-icons";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [./Resources/Senders ./scripts/sender-icons.sh];
+      };
+      buildPhase = ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+        /bin/bash scripts/sender-icons.sh "$out"
+      '';
+      dontInstall = true;
+      dontFixup = true;
+    };
+
     package = pkgs.stdenvNoCC.mkDerivation {
       pname = "darwin-shims";
       version = "1.0.0";
@@ -31,7 +48,10 @@
         runHook preBuild
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME"
-        SCRATCH_PATH="$TMPDIR/swift-build" /bin/bash scripts/bundle.sh "$out"
+        SENDER_ICONS=${senderIcons} SCRATCH_PATH="$TMPDIR/swift-build" /bin/bash scripts/bundle.sh "$out"
+        # Keeps the garbage collector off them, or the next build would compile
+        # them again, with another signature as the result
+        ln -s ${senderIcons} "$out/share/darwin-shims/sender-icons"
         runHook postBuild
       '';
       dontInstall = true;

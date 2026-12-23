@@ -3,8 +3,8 @@ import ShimsCore
 import UserNotifications
 
 /// One notification as the CLI sends it. See docs/protocol.md.
-struct NotifyRequest: Equatable {
-    struct Action: Equatable {
+nonisolated struct NotifyRequest: Codable, Equatable {
+    nonisolated struct Action: Codable, Equatable {
         var id: String
         var label: String
     }
@@ -13,6 +13,9 @@ struct NotifyRequest: Equatable {
     var title: String
     var body: String
     var group: String
+    /// Name of the icon; a sender app of that name shows the notification.
+    var icon: String?
+    /// Picture on the right, for an icon that has no sender.
     var image: String?
     /// nil if it never expires.
     var lifetime: TimeInterval?
@@ -26,6 +29,7 @@ struct NotifyRequest: Equatable {
         self.title = title
         body = message["body"] as? String ?? ""
         group = message["group"] as? String ?? ""
+        icon = message["icon"] as? String
         image = message["image"] as? String
         let milliseconds = message["expire_ms"] as? Int ?? 0
         lifetime = milliseconds > 0 ? Double(milliseconds) / 1_000 : nil
