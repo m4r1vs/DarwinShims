@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Empirical Challenge Test Suite for Milestone 2:
-Native Vim Navigation, Key Combinations, Text Input Isolation, and Boundary Conditions.
+Tests for Vim navigation, key combinations, text input and boundary conditions.
 """
 
 import os
@@ -496,7 +495,7 @@ class TestNavigation(unittest.TestCase):
         self.assertEqual(stdout.strip(), "1")
 
     # -------------------------------------------------------------------------
-    # 4. Adversarial Stress & Edge Cases
+    # 4. Stress & Edge Cases
     # -------------------------------------------------------------------------
 
     def test_11_empty_input_navigation_stability(self):

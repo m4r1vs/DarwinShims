@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Empirical Challenge Test Suite for Milestone 3 (challenger_m3_1):
-Adversarial verification of:
+Tests for the dmenu options and script mode:
 1. -format i (original list index under filtering, multi-item match, multi-select, display-columns)
 2. -display-columns (project tabbed column, output full raw line, metadata handling, out-of-range fallback)
 3. -password (masked secure input and custom submission)
@@ -130,7 +129,7 @@ def test_format_index_basic():
     assert out == "2\n", f"Expected '2\\n', got {repr(out)}"
 
 def test_format_index_under_filtering():
-    """ADVERSARIAL: When filtering down to 1 item, -format i MUST return its ORIGINAL list index, not filtered index 0."""
+    """When filtering down to 1 item, -format i MUST return its ORIGINAL list index, not filtered index 0."""
     items = "Alpha\nBeta\nGamma\nDelta\nEpsilon\n"
     p = subprocess.Popen([str(ROFI_BIN), "-dmenu", "-format", "i"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     p.stdin.write(items)
@@ -348,7 +347,7 @@ def test_multi_select_with_format_index():
 
 def test_script_mode_interactive_multistep():
     """
-    CRITICAL: Empirically verify multi-step workflow with real subshell script:
+    Verify a multi-step workflow with real subshell script:
     Step 1: Choose category -> updates prompt and rows in-place.
     Step 2: Choose action -> executes and exits 0 on empty stdout, dismissing picker.
     """
@@ -534,7 +533,7 @@ def test_edge_case_empty_stdin_cancel():
 
 def main():
     print("=" * 70)
-    print("Milestone 3 Empirical Challenge Test Suite (Live Daemon & CLI)")
+    print("dmenu options and script mode")
     print("=" * 70)
     ensure_daemon()
 

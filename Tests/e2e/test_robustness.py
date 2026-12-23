@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Adversarial stress-test suite for DarwinShims Milestone 1.
-Tests:
+Stress tests for the socket and the session handling:
 1. Partial frame writes & packet fragmentation
 2. Abrupt client disconnection / close during partial frames
 3. SIGPIPE / write-to-closed-socket resilience
@@ -175,7 +174,7 @@ def test_sigpipe_client_close_before_response():
     assert curr_pid == initial_pid, f"Daemon crashed from SIGPIPE! Initial: {initial_pid}, Current: {curr_pid}"
     print("  -> Passed: Daemon safely handled writes to closed/reset client sockets.")
 
-def test_malformed_and_adversarial_payloads():
+def test_malformed_payloads():
     print("\n[TEST 4] Malformed, Oversized, and Corrupted Payloads...")
     initial_pid = ensure_daemon_running()
     
@@ -457,12 +456,12 @@ def test_post_stress_health_and_latency():
     print("  -> Passed: Daemon is fully operational with low latency post-stress.")
 
 if __name__ == "__main__":
-    print("=== STARTING ADVERSARIAL STRESS TEST SUITE ===")
+    print("=== STARTING STRESS TESTS ===")
     tests = [
         ("Test 1: Partial Frame Writes", test_partial_frame_writes),
         ("Test 2: Abrupt Disconnection During Frame", test_abrupt_disconnect_during_frame),
         ("Test 3: SIGPIPE Resilience", test_sigpipe_client_close_before_response),
-        ("Test 4: Malformed & Adversarial Payloads", test_malformed_and_adversarial_payloads),
+        ("Test 4: Malformed Payloads", test_malformed_payloads),
         ("Test 5: Rapid Sequential Invocations", test_rapid_sequential_invocations),
         ("Test 6: Concurrent Clients & Superseding", test_concurrent_clients_and_superseding),
         ("Test 7: SIGKILL & SIGTERM Client Drops", test_sigkill_and_sigterm_client),
@@ -489,7 +488,7 @@ if __name__ == "__main__":
         if failures:
             sys.exit(1)
         else:
-            print("\n=== ALL ADVERSARIAL STRESS TESTS PASSED SUCCESSFULLY! ===")
+            print("\n=== ALL STRESS TESTS PASSED! ===")
             sys.exit(0)
     finally:
         kill_daemon()

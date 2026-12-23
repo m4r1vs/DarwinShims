@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
-Milestone 1 Empirical Verification & Latency Benchmark
-======================================================
-Empirically benchmarks:
+Latency benchmark. Measures:
 1. Cold-start auto-launch latency across multiple runs.
 2. Warm-start presentation latency across 25+ repeated invocations (<50ms target).
 3. Direct IPC session activation latency.
@@ -356,7 +354,7 @@ if __name__ == "__main__":
         stress_test_input_sizes()
         stress_test_rapid_fire(bursts=30)
         print("=" * 70)
-        print("ALL EMPIRICAL CHALLENGER 2 VERIFICATION CHECKS PASSED!")
+        print("ALL CHECKS PASSED!")
         print("=" * 70)
     finally:
         kill_daemon()

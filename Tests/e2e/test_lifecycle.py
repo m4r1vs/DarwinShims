@@ -238,6 +238,6 @@ if __name__ == "__main__":
         test_3_cancel_action()
         test_4_sigterm_caller_dismissal()
         test_5_presentation_latency()
-        print("ALL MILESTONE 1 SMOKE TESTS PASSED!")
+        print("ALL LIFECYCLE TESTS PASSED!")
     finally:
         kill_daemon()

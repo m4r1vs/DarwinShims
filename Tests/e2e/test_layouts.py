@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
-Empirical Challenge Harness — Challenger 2 (Milestone 3)
-=========================================================
-Adversarially challenge:
+Tests for layouts and modes:
 1. Adaptive Layouts from -theme-str:
    - 1-column list vs 3x4 wallpaper grid with 200px async downsampled thumbnails vs 12x8 emoji grid vs compact 56pt bar
 2. Combi mode application discovery & search fallback invocation
@@ -281,6 +279,10 @@ class TestLayouts(unittest.TestCase):
             time.sleep(0.2)
             state = send_test_ipc({"command": "test_action", "action": "get_state"})
             self.assertTrue(state.get("is_open"))
+            self.assertEqual(state.get("row_count"), 0, "Combi mode hides the results until something is typed")
+
+            send_test_ipc({"command": "test_action", "action": "type_text", "text": "a"})
+            state = send_test_ipc({"command": "test_action", "action": "get_state"})
             self.assertGreater(state.get("row_count", 0), 10, "Combi mode must discover >10 applications")
 
             items = state.get("items", [])

@@ -39,7 +39,7 @@ These open pickers and take the keyboard focus. Ask before running them on a Mac
 
 ```sh
 scripts/bundle.sh
-python3 Tests/e2e/test_rofi.py --live       # and the other files in Tests/e2e
+python3 Tests/e2e/run_all.py                 # or only some: run_all.py test_layouts.py
 DARWIN_SHIMS_UI_TESTS=1 DARWIN_SHIMS_STATE_DIR=$(mktemp -d) \
   scripts/swift.sh test --disable-sandbox --filter KeyHandlingTests
 ```

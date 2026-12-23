@@ -11,6 +11,7 @@ from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
 ARGUMENTS = {"test_rofi.py": ["--live"]}
+TIMEOUT = 300
 
 
 def main():
@@ -18,10 +19,15 @@ def main():
     failed = []
     for name in names:
         started = time.time()
-        result = subprocess.run(
-            [sys.executable, str(DIRECTORY / name), *ARGUMENTS.get(name, [])],
-            capture_output=True, text=True, cwd=DIRECTORY,
-        )
+        try:
+            result = subprocess.run(
+                [sys.executable, str(DIRECTORY / name), *ARGUMENTS.get(name, [])],
+                capture_output=True, text=True, cwd=DIRECTORY, timeout=TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"FAIL {name} (no result after {TIMEOUT} s)", flush=True)
+            failed.append(name)
+            continue
         passed = result.returncode == 0
         print(f"{'ok  ' if passed else 'FAIL'} {name} ({time.time() - started:.0f} s)", flush=True)
         if not passed:

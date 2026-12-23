@@ -2,7 +2,7 @@
 """
 DarwinShims Comprehensive End-to-End (E2E) Test Suite & Test Infrastructure
 ==========================================================================
-4-Tier Test Suite for DarwinShims (macOS-native rofi replacement).
+Test suite in four tiers for DarwinShims (macOS-native rofi replacement).
 
 Tiers:
   - Tier 1: Feature Coverage (isolated functional capabilities)
@@ -662,6 +662,32 @@ class MockRofiDaemon:
 # Base Test Case Infrastructure
 # -----------------------------------------------------------------------------
 
+class ProcessRunner:
+    """A running rofi client whose output is read while waiting for it.
+
+    Waiting without reading would block forever once the output fills the pipe.
+    """
+
+    def __init__(self, process: subprocess.Popen):
+        self.process = process
+        self.stdout = ""
+        self.stderr = ""
+
+    @property
+    def returncode(self) -> Optional[int]:
+        return self.process.returncode
+
+    def wait(self, timeout: float = 10.0) -> Optional[int]:
+        self.stdout, self.stderr = self.process.communicate(timeout=timeout)
+        return self.process.returncode
+
+    def send_signal(self, sig):
+        self.process.send_signal(sig)
+
+    def terminate(self):
+        self.process.terminate()
+
+
 class RofiE2EBaseTest(unittest.TestCase):
     """Base class managing daemon lifecycle, subprocesses, and test control hooks."""
     
@@ -771,7 +797,7 @@ class RofiE2EBaseTest(unittest.TestCase):
                 p.stdin.write(stdin_data)
                 p.stdin.flush()
             time.sleep(0.05)
-            return p
+            return ProcessRunner(p)
 
         # Emulated client thread for testing when CLI binary not yet compiled
         class ClientRunner:
@@ -1175,7 +1201,7 @@ class TestTier1FeatureCoverage(RofiE2EBaseTest):
 
 
 # =============================================================================
-# TIER 2: BOUNDARY & CORNER CASES (Adversarial, Empty & Extreme Inputs)
+# TIER 2: BOUNDARY & CORNER CASES (Empty & Extreme Inputs)
 # =============================================================================
 
 class TestTier2BoundaryCornerCases(RofiE2EBaseTest):
@@ -1793,7 +1819,7 @@ def build_test_suite(tier: str = "all") -> unittest.TestSuite:
     return suite
 
 def main():
-    parser = argparse.ArgumentParser(description="DarwinShims 4-Tier Automated E2E Test Suite")
+    parser = argparse.ArgumentParser(description="DarwinShims e2e tests")
     parser.add_argument("--tier", default="all", help="Test tier to run: 1, 2, 3, 4, or all (default: all)")
     parser.add_argument("--rofi-bin", default=None, help="Path to rofi companion CLI binary")
     parser.add_argument("--live", action="store_true", help="Test the built app instead of the mock daemon")
@@ -1815,7 +1841,7 @@ def main():
     verbosity = 2 if args.verbose else 1
     
     print("=" * 70)
-    print("DarwinShims E2E Automated Test Suite (4-Tier Verification)")
+    print("DarwinShims e2e tests")
     print(f"Tier selection: {args.tier.upper()}")
     print(f"Mode: {'LIVE DAEMON' if RofiE2EBaseTest.use_live_daemon else 'TEST HARNESS / SELF-TEST'}")
     if RofiE2EBaseTest.rofi_bin:
