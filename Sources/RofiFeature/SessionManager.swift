@@ -74,6 +74,40 @@ public final class SessionManager {
         }
     }
 
+    /// A panel that takes the keyboard without activating its app, like Hey Computer's prompt or
+    /// Spotlight, leaves this one the key window of the active app, and no notification tells.
+    /// Accessibility knows where the keyboard is. Without that permission the picker stays open.
+    private func watchForPanelsOfOtherApps() {
+        let presentation = presentation
+        Task { [weak self] in
+            // Until the activation is through, the keyboard is still where it was
+            var hadKeyboard = false
+            while true {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, self.closesOnFocusLoss, presentation == self.presentation else { return }
+                let owner = await Self.keyboardOwner()
+                guard self.closesOnFocusLoss, presentation == self.presentation else { return }
+                if owner == ProcessInfo.processInfo.processIdentifier {
+                    hadKeyboard = true
+                } else if owner != nil, hadKeyboard {
+                    self.focusLost(sincePresented: Date().timeIntervalSince(self.presentedAt))
+                }
+            }
+        }
+    }
+
+    /// Not on the main thread, because the answer comes from another process.
+    @concurrent
+    private nonisolated static func keyboardOwner() async -> pid_t? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        var app: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &app) == .success,
+              let app, CFGetTypeID(app) == AXUIElementGetTypeID() else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(app as! AXUIElement, &pid) == .success ? pid : nil
+    }
+
     private func closeIfUnfocused(_ presentation: Int) {
         guard closesOnFocusLoss, presentation == self.presentation, !panel.isKeyWindow else { return }
         focusLost(sincePresented: Date().timeIntervalSince(presentedAt))
@@ -342,6 +376,7 @@ public final class SessionManager {
         presentation &+= 1
         tookFocusBack = false
         closesOnFocusLoss = true
+        watchForPanelsOfOtherApps()
 
         if wasVisible {
             // Hot-switching from an already-open picker (e.g. lcmd-d -> lcmd-m):
