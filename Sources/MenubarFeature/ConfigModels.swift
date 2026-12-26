@@ -12,8 +12,9 @@ public struct ModuleConfig: Equatable {
     public let onClickRightLabel: String?
     public let returnType: String
     public let tooltip: Bool
-    public let sfSymbol: String?
-    /// Path of an image file, shown in place of `sfSymbol`.
+    /// SF Symbols by the `alt` of the output. A single one is the `default`.
+    public let sfSymbols: [String: String]
+    /// Path of an image file, shown in place of `sfSymbols`.
     public let image: String?
 
     public init(id: String, dict: [String: Any]) {
@@ -46,8 +47,17 @@ public struct ModuleConfig: Equatable {
         } else {
             self.tooltip = true
         }
-        self.sfSymbol = (dict["sf-symbol"] as? String) ?? (dict["sfSymbol"] as? String)
+        let symbol = dict["sf-symbol"] ?? dict["sfSymbol"]
+        if let name = symbol as? String {
+            self.sfSymbols = ["default": name]
+        } else {
+            self.sfSymbols = symbol as? [String: String] ?? [:]
+        }
         self.image = dict["image"] as? String
+    }
+
+    public func sfSymbol(for alt: String?) -> String? {
+        alt.flatMap { sfSymbols[$0] } ?? sfSymbols["default"]
     }
 }
 

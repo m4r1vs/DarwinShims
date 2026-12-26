@@ -16,7 +16,8 @@ import Testing
         #expect(full.onClickRight == "b")
         #expect(full.returnType == "json")
         #expect(!full.tooltip)
-        #expect(full.sfSymbol == "bolt")
+        #expect(full.sfSymbol(for: nil) == "bolt")
+        #expect(full.sfSymbol(for: "any") == "bolt")
 
         let bare = ModuleConfig(id: "custom/y", dict: ["exec": "run"])
         #expect(bare.signal == nil)
@@ -35,15 +36,32 @@ import Testing
         defer { try? FileManager.default.removeItem(at: file) }
 
         let icon = try #require(StatusItemController.loadIcon(
-            ModuleConfig(id: "x", dict: ["image": file.path, "sf-symbol": "bolt"])
+            ModuleConfig(id: "x", dict: ["image": file.path, "sf-symbol": "bolt"]), alt: nil
         ))
         #expect(icon.size == NSSize(width: 36, height: 18))
         #expect(icon.isTemplate)
 
         // A missing file must not leave the item without an icon.
         let missing = ModuleConfig(id: "x", dict: ["image": "/nonexistent.svg", "sf-symbol": "bolt"])
-        #expect(StatusItemController.loadIcon(missing)?.isTemplate == true)
-        #expect(StatusItemController.loadIcon(ModuleConfig(id: "x", dict: [:])) == nil)
+        #expect(StatusItemController.loadIcon(missing, alt: nil)?.isTemplate == true)
+        #expect(StatusItemController.loadIcon(ModuleConfig(id: "x", dict: [:]), alt: nil) == nil)
+    }
+
+    @Test func picksTheSymbolByAlt() {
+        let symbols = ["on": "bolt", "off": "moon"]
+        let config = ModuleConfig(id: "x", dict: ["sf-symbol": symbols])
+        #expect(config.sfSymbol(for: "on") == "bolt")
+        #expect(config.sfSymbol(for: "off") == "moon")
+        #expect(config.sfSymbol(for: "other") == nil)
+        #expect(config.sfSymbol(for: nil) == nil)
+        #expect(StatusItemController.loadIcon(config, alt: "on")?.isTemplate == true)
+        // Without a symbol, the item shows its text
+        #expect(StatusItemController.loadIcon(config, alt: "other") == nil)
+
+        let fallback = ModuleConfig(id: "x", dict: ["sf-symbol": symbols.merging(["default": "star"]) { $1 }])
+        #expect(fallback.sfSymbol(for: "on") == "bolt")
+        #expect(fallback.sfSymbol(for: "other") == "star")
+        #expect(fallback.sfSymbol(for: nil) == "star")
     }
 
     @Test func parsesJSONOutput() {

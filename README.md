@@ -133,7 +133,7 @@ Waybar's format for custom modules, plus `modules` for the order:
 | `tooltip` | `false` hides the tooltip. It is shown as the item's menu |
 | `on-click`, `on-click-right` | Commands offered in the menu |
 | `on-click-label`, `on-click-right-label` | Their titles (not in Waybar) |
-| `sf-symbol` | Icon shown instead of the text (not in Waybar) |
+| `sf-symbol` | Icon shown instead of the text (not in Waybar). Either one name, or one for each `alt` and optionally a `default`: `{"up": "lock.fill", "down": "lock.open"}`. An `alt` without a symbol shows the text |
 | `image` | Image file shown instead of the text, 18 points high; only its shape counts (not in Waybar). Falls back to `sf-symbol` |
 
 ### Environment variables

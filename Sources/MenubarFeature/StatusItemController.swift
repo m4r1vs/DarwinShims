@@ -15,7 +15,7 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
 
     public init(config: ModuleConfig) {
         self.config = config
-        self.icon = Self.loadIcon(config)
+        self.icon = Self.loadIcon(config, alt: nil)
         super.init()
         setupStatusItem()
         startPolling()
@@ -24,7 +24,7 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
     public func updateConfig(_ newConfig: ModuleConfig) {
         let needsTimerReset = (config.interval != newConfig.interval) || (config.exec != newConfig.exec)
         self.config = newConfig
-        icon = Self.loadIcon(newConfig)
+        icon = Self.loadIcon(newConfig, alt: lastOutput.alt)
         if needsTimerReset {
             startPolling()
         } else {
@@ -78,6 +78,9 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.isRefreshing = false
+                if parsed.alt != self.lastOutput.alt {
+                    self.icon = Self.loadIcon(self.config, alt: parsed.alt)
+                }
                 self.lastOutput = parsed
                 self.lastUpdated = Date()
                 self.applyOutputToStatusItem(parsed)
@@ -114,13 +117,13 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     /// Only the shape of the image counts: macOS colours it to suit the menu bar.
-    static func loadIcon(_ config: ModuleConfig) -> NSImage? {
+    static func loadIcon(_ config: ModuleConfig, alt: String?) -> NSImage? {
         let icon: NSImage
         if let path = config.image, let image = NSImage(contentsOfFile: path), image.size.height > 0 {
             image.size = NSSize(width: image.size.width / image.size.height * iconHeight, height: iconHeight)
             image.accessibilityDescription = config.id
             icon = image
-        } else if let name = config.sfSymbol, !name.isEmpty,
+        } else if let name = config.sfSymbol(for: alt), !name.isEmpty,
                   let symbol = NSImage(systemSymbolName: name, accessibilityDescription: config.id) {
             icon = symbol
         } else {
@@ -308,6 +311,7 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
             "text": lastOutput.text,
             "tooltip": lastOutput.tooltip ?? "",
             "class": lastOutput.cssClass ?? "",
+            "alt": lastOutput.alt ?? "",
             "signal": config.signal as Any,
             "interval": config.interval as Any
         ]
