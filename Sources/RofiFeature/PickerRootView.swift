@@ -6,18 +6,31 @@ public struct PickerRootView: View {
     @ObservedObject var viewModel: PickerViewModel
     @FocusState private var isFieldFocused: Bool
     @State private var hoveredIndex: Int? = nil
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(viewModel: PickerViewModel) {
         self.viewModel = viewModel
     }
 
-    private static let panelRadius: CGFloat = 28
+    /// Shape and colors are those of Hey Computer's floating prompt, which opens in the same place
+    private static let panelRadius: CGFloat = 24
+    private static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     /// Rows keep this distance to the panel's edge, and their corners follow its corners
     private static let rowInset: CGFloat = 10
     private static let rowShape = RoundedRectangle(cornerRadius: panelRadius - rowInset, style: .continuous)
 
     private func highlight(isSelected: Bool, isHovered: Bool) -> Color {
         isSelected ? .primary.opacity(0.12) : (isHovered ? .primary.opacity(0.05) : .clear)
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    /// Keeps text readable over an app of the other appearance, and lets its colors through
+    private var paper: Color {
+        (isDark
+            ? Color(.displayP3, red: 15 / 255, green: 10 / 255, blue: 9 / 255)
+            : Color(.displayP3, red: 255 / 255, green: 252 / 255, blue: 240 / 255)
+        ).opacity(0.35)
     }
 
     private var isCollapsedPill: Bool {
@@ -37,11 +50,11 @@ public struct PickerRootView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Search / Input Bar (56pt tall -> exact pill when cornerRadius = 28)
+            // Search / Input Bar
             HStack(spacing: 12) {
                 if !viewModel.prompt.isEmpty {
                     Text(viewModel.prompt)
-                        .font(.reformaNegra(size: 14))
+                        .font(.picker(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
@@ -52,13 +65,13 @@ public struct PickerRootView: View {
 
                 if viewModel.isPassword {
                     SecureField(placeholderText, text: $viewModel.searchText)
-                        .font(.reformaGris(size: 15))
+                        .font(.picker(size: 17))
                         .textFieldStyle(.plain)
                         .foregroundStyle(.primary)
                         .focused($isFieldFocused)
                 } else {
                     TextField(placeholderText, text: $viewModel.searchText)
-                        .font(.reformaGris(size: 15))
+                        .font(.picker(size: 17))
                         .textFieldStyle(.plain)
                         .foregroundStyle(.primary)
                         .focused($isFieldFocused)
@@ -79,7 +92,7 @@ public struct PickerRootView: View {
             if let message = viewModel.message, !message.isEmpty, !isCollapsedPill {
                 HStack(spacing: 8) {
                     Text(RofiItem.stripMarkupAndIsolates(message))
-                        .font(.reformaBlanca(size: 12.5))
+                        .font(.picker(size: 12.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
@@ -105,7 +118,7 @@ public struct PickerRootView: View {
                                         ? "Press Return to search web for \"\(viewModel.searchText)\""
                                         : "No matching results"
                                 )
-                                .font(.reformaBlanca(size: 13))
+                                .font(.picker(size: 13))
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
@@ -139,7 +152,7 @@ public struct PickerRootView: View {
                                 .font(.system(size: 16))
                             if let meta = selected.meta, !meta.isEmpty {
                                 Text(meta)
-                                    .font(.reformaBlanca(size: 12.5))
+                                    .font(.picker(size: 12.5))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -154,10 +167,14 @@ public struct PickerRootView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: currentPanelHeight, alignment: .top)
-        .glassEffect(.regular, in: .rect(cornerRadius: Self.panelRadius))
+        // The system's glass is a light gray on a dark page, and a dark tint only makes it grayer
+        .background(.black.opacity(isDark ? 0.3 : 0), in: Self.panelShape)
+        .glassEffect(.regular, in: Self.panelShape)
+        .background(paper, in: Self.panelShape)
+        .overlay(Self.panelShape.strokeBorder(isDark ? .white.opacity(0.14) : .black.opacity(0.10)))
         // Also cuts off the glass's own shadow, which would fill the window's
         // corners. The panel has one that follows the shape
-        .clipShape(.rect(cornerRadius: Self.panelRadius))
+        .clipShape(Self.panelShape)
         .animation(
             viewModel.animationsEnabled
                 ? .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.08)
@@ -209,7 +226,7 @@ public struct PickerRootView: View {
                     }
 
                     Text(item.displayText)
-                        .font(.reformaGris(size: 14))
+                        .font(.picker(size: 14))
                         .foregroundStyle(item.isNonSelectable ? .secondary : .primary)
                         .lineLimit(1)
 
@@ -224,7 +241,7 @@ public struct PickerRootView: View {
                     // Render subtitle (NEVER render opaque item.info)
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.reformaBlanca(size: 12))
+                            .font(.picker(size: 12))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -368,7 +385,7 @@ public struct PickerRootView: View {
 
                         if viewModel.themeConfig.elementTextEnabled {
                             Text(item.displayText)
-                                .font(.reformaGris(size: 13))
+                                .font(.picker(size: 13))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .multilineTextAlignment(.center)

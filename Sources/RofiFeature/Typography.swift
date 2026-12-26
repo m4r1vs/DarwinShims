@@ -3,15 +3,6 @@ import CoreText
 import ShimsUI
 import SwiftUI
 
-public enum ReformaStyle: String, CaseIterable {
-    case gris = "Reforma2018-Gris"                 // Primary: list rows, search input
-    case grisItalica = "Reforma2018-GrisItalica"
-    case blanca = "Reforma2018-Blanca"             // Secondary: subtitles, info, placeholders
-    case blancaItalica = "Reforma2018-BlancaItalica"
-    case negra = "Reforma2018-Negra"               // Bold: prompt, headers
-    case negraItalica = "Reforma2018-NegraItalica"
-}
-
 public final class Typography {
     public static let shared = Typography()
 
@@ -56,10 +47,9 @@ public final class Typography {
         }
     }
 
-    /// Returns an NSFont configured with Reforma 2018 and CoreText cascade list fallback
-    /// to SFProDisplay Nerd Font (and other installed Nerd Fonts) for seamless icon rendering.
-    public func nsFont(style: ReformaStyle, size: CGFloat) -> NSFont {
-        let cacheKey = "\(style.rawValue)-\(size)"
+    /// The system's font, with the icons of installed Nerd Fonts.
+    public func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        let cacheKey = "\(weight.rawValue)-\(size)"
         cacheLock.lock()
         if let cached = fontCache[cacheKey] {
             cacheLock.unlock()
@@ -67,21 +57,8 @@ public final class Typography {
         }
         cacheLock.unlock()
 
-        // 1. Resolve base font
-        let base: NSFont
-        if let customFont = NSFont(name: style.rawValue, size: size) {
-            base = customFont
-        } else {
-            let weight: NSFont.Weight
-            switch style {
-            case .blanca, .blancaItalica: weight = .light
-            case .gris, .grisItalica: weight = .regular
-            case .negra, .negraItalica: weight = .bold
-            }
-            base = NSFont.systemFont(ofSize: size, weight: weight)
-        }
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
 
-        // 2. Build cascade list fallback descriptors prioritizing SFProDisplay Nerd Font
         let fallbackFontNames = [
             "SFProDisplay Nerd Font",
             "SFProDisplayNerdFont-Regular",
@@ -103,27 +80,10 @@ public final class Typography {
 
         return result
     }
-
-    /// Returns a SwiftUI Font configured with Reforma 2018 and Nerd Font cascade fallback.
-    public func font(style: ReformaStyle, size: CGFloat) -> Font {
-        Font(nsFont(style: style, size: size))
-    }
 }
 
-// SwiftUI Font Extensions
 extension Font {
-    /// Primary list text, search input, active labels
-    public static func reformaGris(size: CGFloat) -> Font {
-        Typography.shared.font(style: .gris, size: size)
-    }
-
-    /// Secondary text, subtitles, info annotations
-    public static func reformaBlanca(size: CGFloat) -> Font {
-        Typography.shared.font(style: .blanca, size: size)
-    }
-
-    /// Bold text, headers, prompt labels
-    public static func reformaNegra(size: CGFloat) -> Font {
-        Typography.shared.font(style: .negra, size: size)
+    static func picker(size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
+        Font(Typography.shared.nsFont(size: size, weight: weight))
     }
 }
