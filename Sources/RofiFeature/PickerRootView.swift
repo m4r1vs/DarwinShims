@@ -6,6 +6,7 @@ public struct PickerRootView: View {
     @ObservedObject var viewModel: PickerViewModel
     @FocusState private var isFieldFocused: Bool
     @State private var hoveredIndex: Int? = nil
+    @State private var scroll = ListScroll()
     @Environment(\.colorScheme) private var colorScheme
 
     public init(viewModel: PickerViewModel) {
@@ -15,8 +16,8 @@ public struct PickerRootView: View {
     /// Room in the window for the shadow
     static let margin: CGFloat = 40
     /// Shape and colors are those of Hey Computer's floating prompt, which opens in the same place
-    private static let panelRadius: CGFloat = 24
-    private static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
+    static let panelRadius: CGFloat = 24
+    static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     /// Rows keep this distance to the panel's edge, and their corners follow its corners
     private static let rowInset: CGFloat = 10
     private static let rowShape = RoundedRectangle(cornerRadius: panelRadius - rowInset, style: .continuous)
@@ -145,6 +146,7 @@ public struct PickerRootView: View {
                         }
                     }
                     .frame(maxHeight: .infinity)
+                    .modifier(ReportsScroll(scroll: scroll))
                     .onChange(of: viewModel.selectedIndex) { _, newIndex in
                         if viewModel.filteredItems.indices.contains(newIndex) {
                             let targetId = viewModel.filteredItems[newIndex].id
@@ -180,6 +182,13 @@ public struct PickerRootView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: currentPanelHeight, alignment: .top)
+        .overlayPreferenceValue(ListBoundsKey.self) { list in
+            GeometryReader { panel in
+                if let list {
+                    EdgeScrollBar(scroll: scroll, panel: panel.size, radius: Self.panelRadius, top: panel[list].minY)
+                }
+            }
+        }
         .clipShape(Self.panelShape)
         // The system's glass is a light gray on a dark page, and a dark tint only makes it grayer
         .background(.black.opacity(isDark ? 0.3 : 0), in: Self.panelShape)
