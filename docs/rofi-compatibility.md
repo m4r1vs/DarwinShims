@@ -63,3 +63,6 @@ Only these properties are used; size, colors and fonts follow macOS.
 | Return, Escape | Accept, cancel |
 | Tab | Mark a row (`-multi-select`) |
 | Right ⌘K | Pin (`-show menubar`) |
+| Control with A C X V Z, Shift+Z | As with ⌘: select all, copy, cut, paste, undo, redo |
+| Control with W; ← → Backspace Delete | Delete the word before; move and delete by word |
+| Control+D | Delete the character after |

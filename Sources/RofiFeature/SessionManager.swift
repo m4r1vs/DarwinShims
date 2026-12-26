@@ -1037,12 +1037,7 @@ public final class SessionManager {
             return nil
         }
 
-        // kb-remove-char-back: BackSpace (51)
-        if keyCode == 51 {
-            return event
-        }
-
-        return event
+        return EditingKeys.handle(event, in: panel.firstResponder, isPassword: viewModel.isPassword)
     }
 
     // MARK: - Test Control Actions
