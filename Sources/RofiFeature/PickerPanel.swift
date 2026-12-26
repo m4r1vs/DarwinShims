@@ -18,7 +18,8 @@ public final class RofiPanel: NSPanel {
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isOpaque = false
         self.backgroundColor = .clear
-        self.hasShadow = true
+        // The window server draws a dark line around its shadow. The picker has its own
+        self.hasShadow = false
         self.titleVisibility = .hidden
         self.titlebarAppearsTransparent = true
         self.isMovableByWindowBackground = false

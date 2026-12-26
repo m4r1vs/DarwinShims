@@ -12,6 +12,8 @@ public struct PickerRootView: View {
         self.viewModel = viewModel
     }
 
+    /// Room in the window for the shadow
+    static let margin: CGFloat = 40
     /// Shape and colors are those of Hey Computer's floating prompt, which opens in the same place
     private static let panelRadius: CGFloat = 24
     private static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
@@ -63,19 +65,30 @@ public struct PickerRootView: View {
 
                 let placeholderText = viewModel.themeConfig.placeholder ?? ""
 
-                if viewModel.isPassword {
-                    SecureField(placeholderText, text: $viewModel.searchText)
-                        .font(.picker(size: 17))
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(.primary)
-                        .focused($isFieldFocused)
-                } else {
-                    TextField(placeholderText, text: $viewModel.searchText)
-                        .font(.picker(size: 17))
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(.primary)
-                        .focused($isFieldFocused)
+                ZStack(alignment: .leading) {
+                    // A field's own placeholder comes in a color of its own
+                    if viewModel.searchText.isEmpty {
+                        Text(placeholderText)
+                            .foregroundStyle(.secondary.opacity(0.75))
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    Group {
+                        if viewModel.isPassword {
+                            SecureField("", text: $viewModel.searchText)
+                        } else {
+                            TextField("", text: $viewModel.searchText)
+                        }
+                    }
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(.primary)
+                    // The insertion point
+                    .tint(.primary)
+                    .focused($isFieldFocused)
+                    .accessibilityLabel(placeholderText)
                 }
+                .font(.picker(size: 17))
 
                 if !viewModel.searchText.isEmpty {
                     Button(action: { viewModel.searchText = "" }) {
@@ -167,20 +180,20 @@ public struct PickerRootView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: currentPanelHeight, alignment: .top)
+        .clipShape(Self.panelShape)
         // The system's glass is a light gray on a dark page, and a dark tint only makes it grayer
         .background(.black.opacity(isDark ? 0.3 : 0), in: Self.panelShape)
         .glassEffect(.regular, in: Self.panelShape)
         .background(paper, in: Self.panelShape)
         .overlay(Self.panelShape.strokeBorder(isDark ? .white.opacity(0.14) : .black.opacity(0.10)))
-        // Also cuts off the glass's own shadow, which would fill the window's
-        // corners. The panel has one that follows the shape
-        .clipShape(Self.panelShape)
+        .shadow(color: .black.opacity(isDark ? 0.34 : 0.10), radius: 20, y: 8)
         .animation(
             viewModel.animationsEnabled
                 ? .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.08)
                 : nil,
             value: animatedCardSize
         )
+        .padding(Self.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             focusInputField()
@@ -190,12 +203,6 @@ public struct PickerRootView: View {
         }
         .onChange(of: viewModel.filteredItems.count) { _, _ in
             hoveredIndex = nil
-        }
-        .onChange(of: animatedCardSize) { _, _ in
-            SessionManager.shared.panel?.invalidateShadow()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                SessionManager.shared.panel?.invalidateShadow()
-            }
         }
     }
 

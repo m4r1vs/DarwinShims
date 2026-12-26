@@ -490,6 +490,7 @@ public final class SessionManager {
 
     private func updatePanelGeometry(animated: Bool = false) {
         let size = viewModel.panelSize
+        let margin = PickerRootView.margin
 
         let mouseLoc = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first { NSMouseInRect(mouseLoc, $0.frame, false) }
@@ -502,20 +503,20 @@ public final class SessionManager {
             let x = screenRect.origin.x + (screenRect.width - size.width) / 2.0
             let y = screenRect.origin.y + (screenRect.height - size.height) * 0.65
             targetFrame = NSRect(x: x, y: y, width: size.width, height: size.height)
+                .insetBy(dx: -margin, dy: -margin)
         } else {
-            targetFrame = NSRect(origin: panel.frame.origin, size: size)
+            targetFrame = NSRect(
+                origin: panel.frame.origin,
+                size: NSSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
+            )
         }
 
         if animated {
-            NSAnimationContext.runAnimationGroup({ ctx in
+            NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.28
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 panel.animator().setFrame(targetFrame, display: true)
-            }, completionHandler: { [weak self] in
-                Task { @MainActor in
-                    self?.panel.invalidateShadow()
-                }
-            })
+            }
         } else {
             panel.setFrame(targetFrame, display: true)
         }
@@ -1134,7 +1135,7 @@ public final class SessionManager {
             "row_count": viewModel.filteredItems.count,
             "items_count": viewModel.allItems.count,
             "filtered_count": viewModel.filteredItems.count,
-            "panel_height": panel.frame.height,
+            "panel_height": panel.frame.height - 2 * PickerRootView.margin,
             "items": cleanItems,
             "raw_items": rawItems,
             "pinned_items": viewModel.allItems.filter(\.isPinned).map(\.displayText),
